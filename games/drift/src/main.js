@@ -102,6 +102,37 @@ const fx = createPostFX(renderer, scene, camera, quality);
 let runner = null;
 let flash = 0;
 
+// spray kicked up from the heels while sliding
+const spray = Array.from({ length: 12 }, () => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.puff, color: 0xaab6cc, transparent: true, opacity: 0, depthWrite: false }));
+  s.visible = false;
+  s.userData.life = 0;
+  scene.add(s);
+  return s;
+});
+let sprayTimer = 0;
+function updateSpray(dt, speed) {
+  sprayTimer -= dt;
+  if (state.slide > 0 && sprayTimer <= 0) {
+    sprayTimer = 0.035;
+    const s = spray.find((p) => !p.visible);
+    if (s) {
+      s.visible = true;
+      s.userData.life = 1;
+      s.position.set(state.x + (Math.random() - 0.5) * 0.5, 0.12, -0.7);
+    }
+  }
+  for (const s of spray) {
+    if (!s.visible) continue;
+    s.userData.life -= dt * 2.6;
+    s.position.z += speed * dt * 0.55;
+    s.position.y += dt * 1.1;
+    s.scale.setScalar(0.35 + (1 - s.userData.life) * 1.3);
+    s.material.opacity = Math.max(0, s.userData.life) * (0.25 + 0.3 * weather.state.wet);
+    if (s.userData.life <= 0) s.visible = false;
+  }
+}
+
 // ---------- DOM ----------
 const $ = (id) => document.getElementById(id);
 const hudScore = $('hudScore');
@@ -781,6 +812,7 @@ function frame() {
     runner.update(dt, { speed01: t, jog: state.attract, grounded: state.grounded, vy: state.vy, lateral: state.targetX - state.x });
   }
 
+  updateSpray(dt, runSpeed);
   updateCamera(dt, t);
   flash = Math.max(0, flash - dt * 2.5);
   fx.lens.uTime.value = time;

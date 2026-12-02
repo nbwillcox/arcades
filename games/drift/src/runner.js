@@ -80,6 +80,47 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
     run.stop();
   }
 
+  // Slide: there is no slide clip, so one is authored here. A frozen upright frame is the base and
+  // each listed bone is turned about the character's own right-hand axis (radians, + swings a limb forward).
+  const slideBase = mixer.clipAction(findClip(gltf, 'idle').clone());
+  const face = flip ? -1 : 1;
+  const SLIDE_POSE = [
+    ['Spine', -0.4],
+    ['Spine1', -0.35],
+    ['Neck', -0.15],
+    ['Head', -0.2],
+    ['LeftUpLeg', 1.0],
+    ['LeftLeg', -1.25],
+    ['RightUpLeg', 0.4],
+    ['RightLeg', -0.12],
+    ['LeftArm', -1.05],
+    ['LeftForeArm', -0.3],
+    ['RightArm', -0.55],
+  ]
+    .map(([name, angle]) => ({ bone: model.getObjectByName('mixamorig' + name), angle: angle * face, src: new THREE.Quaternion(), written: new THREE.Quaternion(2, 0, 0, 0) }))
+    .filter((p) => p.bone);
+  const X_AXIS = new THREE.Vector3(1, 0, 0);
+  const qModel = new THREE.Quaternion();
+  const qParent = new THREE.Quaternion();
+  const qTurn = new THREE.Quaternion();
+  const qOut = new THREE.Quaternion();
+  let slideW = 0;
+
+  function applySlidePose(w) {
+    model.getWorldQuaternion(qModel).invert();
+    for (const p of SLIDE_POSE) {
+      // the mixer skips writing a bone whose pose has not changed, so start from its value, not from last frame's turn
+      if (p.bone.quaternion.equals(p.written)) p.bone.quaternion.copy(p.src);
+      else p.src.copy(p.bone.quaternion);
+      // express the parent in model space, turn the bone there, and convert back to its local frame
+      p.bone.parent.getWorldQuaternion(qParent).premultiply(qModel);
+      qTurn.setFromAxisAngle(X_AXIS, p.angle * w);
+      qOut.copy(qParent).invert().multiply(qTurn).multiply(qParent).multiply(p.bone.quaternion);
+      p.bone.quaternion.copy(qOut);
+      p.written.copy(qOut);
+    }
+  }
+
   let current = idle;
   idle.play();
   let dead = false;
@@ -113,12 +154,10 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
     run.time = (tLeap + 0.1) % dur;
   }
 
-  // knocked flat on his back, toward the camera, so the body never ends up inside the obstacle
   function slide() {
     sliding = true;
-    fadeTo(leap, 0.08);
-    leap.time = tLeap - 0.04;
-    leap.timeScale = 0.05;
+    fadeTo(slideBase, 0.1);
+    slideBase.timeScale = 0;
   }
 
   function endSlide() {
@@ -126,8 +165,11 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
     land();
   }
 
+  // knocked flat on his back, toward the camera, so the body never ends up inside the obstacle
   function die() {
     dead = true;
+    sliding = false;
+    slideW = 0;
     deadT = 0;
     deadY = root.position.y;
     mixer.timeScale = 0;
@@ -136,6 +178,7 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
   function reset() {
     dead = false;
     sliding = false;
+    slideW = 0;
     mixer.timeScale = 1;
     root.rotation.set(0, 0, 0);
     root.position.z = 0;
@@ -165,8 +208,10 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
     const k = 1 - Math.exp(-dt * 10);
     root.rotation.z += (-s.lateral * 0.16 - root.rotation.z) * k;
     root.rotation.y += (-s.lateral * 0.24 - root.rotation.y) * k;
-    // no slide clip exists, so the held stride pose is tipped back onto the heels
-    const pitch = sliding ? 1.15 : s.grounded ? -0.05 * s.speed01 : THREE.MathUtils.clamp(-s.vy * 0.022, -0.2, 0.22);
+    slideW += ((sliding ? 1 : 0) - slideW) * (1 - Math.exp(-dt * 14));
+    if (slideW > 0.01) applySlidePose(slideW);
+    // the whole body rocks back over the heels while the pose above sits the torso up
+    const pitch = sliding ? 1.22 : s.grounded ? -0.05 * s.speed01 : THREE.MathUtils.clamp(-s.vy * 0.022, -0.2, 0.22);
     root.rotation.x += (pitch - root.rotation.x) * k;
   }
 
