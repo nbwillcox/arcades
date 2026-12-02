@@ -204,3 +204,61 @@ export function playCrash() {
   osc.start(t);
   osc.stop(t + 0.5);
 }
+
+let rainGain = null;
+
+// looping filtered-noise rain bed; level 0..1
+export function setRain(level) {
+  if (!ctx) return;
+  if (!rainGain) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(ctx, 2);
+    src.loop = true;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 900;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 7000;
+    rainGain = ctx.createGain();
+    rainGain.gain.value = 0;
+    src.connect(hp).connect(lp).connect(rainGain).connect(master);
+    src.start();
+  }
+  rainGain.gain.setTargetAtTime(level * 0.22, ctx.currentTime, 0.4);
+}
+
+export function playThunder() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(ctx, 3);
+  const filt = ctx.createBiquadFilter();
+  filt.type = 'lowpass';
+  filt.frequency.setValueAtTime(260, t);
+  filt.frequency.exponentialRampToValueAtTime(50, t + 3);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.9, t + 0.08);
+  gain.gain.exponentialRampToValueAtTime(0.25, t + 0.7);
+  gain.gain.exponentialRampToValueAtTime(0.4, t + 1.1);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 3);
+  src.connect(filt).connect(gain).connect(sfxGain);
+  src.start(t);
+}
+
+export function playStep(wetness) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(ctx, 0.08);
+  const filt = ctx.createBiquadFilter();
+  filt.type = 'bandpass';
+  filt.frequency.value = 420 + wetness * 1500;
+  filt.Q.value = 0.8;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.1 + wetness * 0.06, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  src.connect(filt).connect(gain).connect(sfxGain);
+  src.start(t);
+}

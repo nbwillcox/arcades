@@ -84,7 +84,7 @@ window.ARCADE_GAMES = [
     keys: [['Play', 'Mouse / touch'], ['Menus', 'Click / tap'], ['Back', 'Button, top right']] },
 
   { id: 'drift', name: 'Neon Drift', genre: 'action', hue: 185, t: 1, mouse: 0,
-    tag: 'Over-the-shoulder cyberpunk endless runner: dodge neon wreckage, grab data shards, outrun the speed ramp.',
+    tag: 'Sprint a rain-soaked neon street: hurdle dumpsters and robo-dogs, dodge noodle carts and androids, outrun the speed ramp.',
     keys: [['Lanes', 'A D / arrows / stick'], ['Jump', 'Space / W / A button'], ['Mobile', 'Tap left / right / center']] },
 
   // ---- PUZZLE & MAZE ------------------------------------------------------

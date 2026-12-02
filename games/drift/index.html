@@ -38,7 +38,7 @@
   .overlay{
     position:fixed; inset:0; z-index:20;
     display:flex; flex-direction:column; align-items:center; justify-content:center;
-    background:radial-gradient(ellipse at center, rgba(10,4,20,.55), rgba(2,1,6,.92));
+    background:radial-gradient(ellipse at center, rgba(6,4,14,.25), rgba(2,1,6,.82));
     text-align:center; gap:14px; padding:20px;
   }
   .hidden{ display:none !important; }
@@ -64,6 +64,8 @@
     transition:all .15s ease;
   }
   .btn:hover, .btn:active{ background:var(--neon-cyan); color:#02030a; box-shadow:0 0 26px var(--neon-cyan); }
+  .btn:disabled{ opacity:.45; pointer-events:none; }
+  .btn.small{ padding:6px 14px; font-size:11px; letter-spacing:2px; border-width:1px; }
 
   .controls-hint{
     color:#8fe9ff; font-size:12px; opacity:.85; max-width:420px; line-height:1.6; letter-spacing:1px;
@@ -73,17 +75,17 @@
   .final-score{ font-size:clamp(26px,6vw,46px); color:var(--neon-yellow); text-shadow:0 0 14px var(--neon-yellow); }
   .final-score span{ color:#fff; }
 
-  #leaderboard{
+  .board{
     list-style:none; margin:0; padding:0; width:min(320px,80vw);
     font-size:13px; letter-spacing:1px; max-height:30vh; overflow-y:auto;
   }
-  #leaderboard li{
+  .board li{
     display:flex; justify-content:space-between; gap:10px;
     padding:4px 10px; border-bottom:1px solid rgba(15,240,252,.2);
     color:#cdfcff;
   }
-  #leaderboard li.me{ color:var(--neon-yellow); text-shadow:0 0 6px var(--neon-yellow); }
-  #leaderboard li .rank{ color:var(--neon-magenta); width:28px; }
+  .board li.me{ color:var(--neon-yellow); text-shadow:0 0 6px var(--neon-yellow); }
+  .board li .rank{ color:var(--neon-magenta); width:28px; }
 
   .name-entry{ display:flex; gap:8px; align-items:center; }
   #nameInput{
@@ -135,13 +137,14 @@
 <div class="overlay" id="startScreen">
   <div class="title">NEON DRIFT</div>
   <div class="subtitle">// ENDLESS CYBER RUNNER //</div>
-  <button class="btn" id="startBtn">Jack In</button>
+  <button class="btn" id="startBtn" disabled>Loading&hellip;</button>
   <div class="controls-hint">
     <b>A/D</b> or <b>&larr;/&rarr;</b> — switch lanes &nbsp;|&nbsp; <b>SPACE</b> — jump<br/>
     Gamepad: <b>stick/D-pad</b> lanes, <b>A button</b> jump<br/>
     Mobile: tap left / right / center to move &amp; jump
   </div>
-  <ol id="leaderboardStart" style="display:none"></ol>
+  <ul id="leaderboardStart" class="board"></ul>
+  <button class="btn small" id="gfxBtn">GFX: AUTO</button>
 </div>
 
 <div class="overlay hidden" id="gameOverScreen">
@@ -151,7 +154,7 @@
     <input id="nameInput" maxlength="3" placeholder="AAA" />
     <button class="btn" id="submitScoreBtn">Save</button>
   </div>
-  <ul id="leaderboard"></ul>
+  <ul id="leaderboard" class="board"></ul>
   <button class="btn" id="retryBtn">Retry</button>
 </div>
 
