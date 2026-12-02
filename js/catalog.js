@@ -83,6 +83,10 @@ window.ARCADE_GAMES = [
     tag: 'An endless rift roguelite: send your squad through the rift, fight idle battles and grow stronger with every run.',
     keys: [['Play', 'Mouse / touch'], ['Menus', 'Click / tap'], ['Back', 'Button, top right']] },
 
+  { id: 'drift', name: 'Neon Drift', genre: 'action', hue: 185, t: 1, mouse: 0,
+    tag: 'Over-the-shoulder cyberpunk endless runner: dodge neon wreckage, grab data shards, outrun the speed ramp.',
+    keys: [['Lanes', 'A D / arrows / stick'], ['Jump', 'Space / W / A button'], ['Mobile', 'Tap left / right / center']] },
+
   // ---- PUZZLE & MAZE ------------------------------------------------------
   { id: 'pac', name: 'Space Pac', genre: 'puzzle', hue: 55, t: 1, mouse: 0,
     tag: 'Gobble every star-dust pellet while four drones hunt you, each in its own way.',

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>NEON DRIFT // Endless Cyber Runner</title>
+<meta name="description" content="A fast-paced cyberpunk endless runner built with three.js." />
+<style>
+  :root{
+    --neon-cyan:#0ff0fc;
+    --neon-magenta:#ff2bd6;
+    --neon-yellow:#faff00;
+    --bg:#05030a;
+  }
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:var(--bg);
+    overflow:hidden;
+    font-family:'Courier New', monospace;
+    color:var(--neon-cyan);
+    touch-action:none;
+    -webkit-user-select:none; user-select:none;
+  }
+  #app{ position:fixed; inset:0; }
+  canvas{ display:block; width:100%; height:100%; }
+
+  .hud{
+    position:fixed; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:14px 18px; pointer-events:none;
+    z-index:10;
+    text-shadow:0 0 8px var(--neon-cyan), 0 0 2px #fff;
+  }
+  .hud .score{ font-size:clamp(20px,4vw,34px); font-weight:bold; letter-spacing:2px; }
+  .hud .speed{ font-size:clamp(11px,2vw,14px); opacity:.8; margin-top:4px; color:var(--neon-magenta); text-shadow:0 0 8px var(--neon-magenta); }
+  .hud .best{ text-align:right; font-size:clamp(11px,2vw,14px); color:var(--neon-yellow); text-shadow:0 0 8px var(--neon-yellow); }
+
+  .overlay{
+    position:fixed; inset:0; z-index:20;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at center, rgba(10,4,20,.55), rgba(2,1,6,.92));
+    text-align:center; gap:14px; padding:20px;
+  }
+  .hidden{ display:none !important; }
+  .title{
+    font-size:clamp(34px,8vw,72px); font-weight:bold; letter-spacing:6px;
+    color:#fff;
+    text-shadow:0 0 10px var(--neon-cyan), 0 0 24px var(--neon-cyan), 0 0 46px var(--neon-magenta);
+    animation:flicker 3.2s infinite;
+  }
+  .subtitle{ color:var(--neon-magenta); text-shadow:0 0 10px var(--neon-magenta); font-size:clamp(12px,2.6vw,16px); letter-spacing:3px; margin-bottom:10px;}
+  @keyframes flicker{ 0%,100%{opacity:1;} 92%{opacity:1;} 93%{opacity:.6;} 94%{opacity:1;} 96%{opacity:.75;} 97%{opacity:1;} }
+
+  .btn{
+    pointer-events:auto;
+    background:linear-gradient(180deg, rgba(15,240,252,.15), rgba(255,43,214,.08));
+    border:2px solid var(--neon-cyan);
+    color:var(--neon-cyan);
+    padding:12px 28px;
+    font-family:inherit; font-size:16px; letter-spacing:3px;
+    text-transform:uppercase;
+    cursor:pointer;
+    box-shadow:0 0 14px rgba(15,240,252,.5), inset 0 0 10px rgba(15,240,252,.2);
+    transition:all .15s ease;
+  }
+  .btn:hover, .btn:active{ background:var(--neon-cyan); color:#02030a; box-shadow:0 0 26px var(--neon-cyan); }
+
+  .controls-hint{
+    color:#8fe9ff; font-size:12px; opacity:.85; max-width:420px; line-height:1.6; letter-spacing:1px;
+  }
+  .controls-hint b{ color:var(--neon-yellow); }
+
+  .final-score{ font-size:clamp(26px,6vw,46px); color:var(--neon-yellow); text-shadow:0 0 14px var(--neon-yellow); }
+  .final-score span{ color:#fff; }
+
+  #leaderboard{
+    list-style:none; margin:0; padding:0; width:min(320px,80vw);
+    font-size:13px; letter-spacing:1px; max-height:30vh; overflow-y:auto;
+  }
+  #leaderboard li{
+    display:flex; justify-content:space-between; gap:10px;
+    padding:4px 10px; border-bottom:1px solid rgba(15,240,252,.2);
+    color:#cdfcff;
+  }
+  #leaderboard li.me{ color:var(--neon-yellow); text-shadow:0 0 6px var(--neon-yellow); }
+  #leaderboard li .rank{ color:var(--neon-magenta); width:28px; }
+
+  .name-entry{ display:flex; gap:8px; align-items:center; }
+  #nameInput{
+    background:#0a0714; border:2px solid var(--neon-magenta); color:var(--neon-yellow);
+    font-family:inherit; font-size:16px; letter-spacing:3px; text-transform:uppercase;
+    padding:8px 10px; width:140px; text-align:center;
+    box-shadow:0 0 10px rgba(255,43,214,.4);
+  }
+  #nameInput:focus{ outline:none; box-shadow:0 0 18px rgba(255,43,214,.7); }
+
+  .site-link{ position:fixed; bottom:10px; left:0; right:0; text-align:center; font-size:11px; color:#5fa; opacity:.7; z-index:15; letter-spacing:1px; pointer-events:none; }
+  .site-link a{ color:var(--neon-cyan); pointer-events:auto; text-decoration:none; }
+
+  /* Touch controls */
+  #touchControls{
+    position:fixed; inset:0; z-index:12; display:none; pointer-events:none;
+  }
+  #touchControls.active{ display:block; }
+  .tc-zone{
+    position:absolute; bottom:0; width:33.33%; height:46%;
+    display:flex; align-items:flex-end; justify-content:center;
+    pointer-events:auto;
+  }
+  .tc-zone .glyph{
+    width:64px; height:64px; margin-bottom:22px;
+    border:2px solid var(--neon-cyan); border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    color:var(--neon-cyan); font-size:26px; opacity:.55;
+    box-shadow:0 0 14px rgba(15,240,252,.3);
+    background:rgba(15,240,252,.05);
+  }
+  .tc-zone.active .glyph{ opacity:1; background:rgba(15,240,252,.25); box-shadow:0 0 24px var(--neon-cyan); }
+  #tcLeft{ left:0; }
+  #tcJump{ left:33.33%; height:60%; }
+  #tcRight{ left:66.66%; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div class="hud">
+  <div>
+    <div class="score" id="hudScore">0</div>
+    <div class="speed" id="hudSpeed">SPEED 1.0x</div>
+  </div>
+  <div class="best" id="hudBest">BEST: 0</div>
+</div>
+
+<div class="overlay" id="startScreen">
+  <div class="title">NEON DRIFT</div>
+  <div class="subtitle">// ENDLESS CYBER RUNNER //</div>
+  <button class="btn" id="startBtn">Jack In</button>
+  <div class="controls-hint">
+    <b>A/D</b> or <b>&larr;/&rarr;</b> — switch lanes &nbsp;|&nbsp; <b>SPACE</b> — jump<br/>
+    Gamepad: <b>stick/D-pad</b> lanes, <b>A button</b> jump<br/>
+    Mobile: tap left / right / center to move &amp; jump
+  </div>
+  <ol id="leaderboardStart" style="display:none"></ol>
+</div>
+
+<div class="overlay hidden" id="gameOverScreen">
+  <div class="title" style="font-size:clamp(28px,6vw,50px)">SYSTEM CRASH</div>
+  <div class="final-score">SCORE: <span id="finalScore">0</span></div>
+  <div class="name-entry">
+    <input id="nameInput" maxlength="3" placeholder="AAA" />
+    <button class="btn" id="submitScoreBtn">Save</button>
+  </div>
+  <ul id="leaderboard"></ul>
+  <button class="btn" id="retryBtn">Retry</button>
+</div>
+
+<div id="touchControls">
+  <div class="tc-zone" id="tcLeft"><div class="glyph">&#9664;</div></div>
+  <div class="tc-zone" id="tcJump"><div class="glyph">&#8593;</div></div>
+  <div class="tc-zone" id="tcRight"><div class="glyph">&#9654;</div></div>
+</div>
+
+<div class="site-link">NEON DRIFT by <a href="https://nictools.dev" target="_blank" rel="noopener">nictools.dev</a> &mdash; free to play &amp; share, non-commercial use only</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
