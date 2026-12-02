@@ -7,6 +7,9 @@ let musicTimer = null;
 let running = false;
 let tempo = 128; // bpm, ramps up with game speed
 let step = 0;
+let musicVol = 0.7;
+let sfxVol = 0.8;
+let intensity = 0;
 
 const BASS_PATTERN = [0, 0, 3, 0, 5, 3, 0, 7]; // semitone offsets, minor-ish riff
 const ROOT_FREQ = 55; // A1
@@ -18,10 +21,10 @@ function ensureCtx() {
     master.gain.value = 0.6;
     master.connect(ctx.destination);
     musicGain = ctx.createGain();
-    musicGain.gain.value = 0.45;
+    musicGain.gain.value = 0.45 * musicVol;
     musicGain.connect(master);
     sfxGain = ctx.createGain();
-    sfxGain.gain.value = 0.8;
+    sfxGain.gain.value = 0.8 * sfxVol;
     sfxGain.connect(master);
   }
   return ctx;
@@ -128,7 +131,8 @@ export function stopMusic() {
 
 export function setMusicIntensity(speedRatio) {
   tempo = 124 + speedRatio * 46; // speeds up as the game speeds up
-  if (musicGain) musicGain.gain.value = 0.4 + Math.min(speedRatio, 1) * 0.15;
+  intensity = Math.min(speedRatio, 1);
+  if (musicGain) musicGain.gain.value = (0.4 + intensity * 0.15) * musicVol;
 }
 
 export function playJump() {
@@ -259,6 +263,48 @@ export function playStep(wetness) {
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.1 + wetness * 0.06, t);
   gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  src.connect(filt).connect(gain).connect(sfxGain);
+  src.start(t);
+}
+
+
+export function setVolumes(music, sfx) {
+  musicVol = music;
+  sfxVol = sfx;
+  if (!ctx) return;
+  musicGain.gain.value = (0.4 + intensity * 0.15) * musicVol;
+  sfxGain.gain.value = 0.8 * sfxVol;
+}
+
+export function playPower() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  [0, 5, 9, 12].forEach((semi, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = 440 * Math.pow(2, semi / 12);
+    gain.gain.setValueAtTime(0.0001, t + i * 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.22, t + i * 0.05 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.05 + 0.25);
+    osc.connect(gain).connect(sfxGain);
+    osc.start(t + i * 0.05);
+    osc.stop(t + i * 0.05 + 0.3);
+  });
+}
+
+export function playSlide() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(ctx, 0.5);
+  const filt = ctx.createBiquadFilter();
+  filt.type = 'bandpass';
+  filt.frequency.setValueAtTime(2400, t);
+  filt.frequency.exponentialRampToValueAtTime(600, t + 0.45);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.16, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
   src.connect(filt).connect(gain).connect(sfxGain);
   src.start(t);
 }

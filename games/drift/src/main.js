@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { loadScores, submitScore, bestScore } from './leaderboard.js';
 import * as Audio from './audio.js';
 import { resolveQuality, getGfxChoice, cycleGfxChoice } from './config.js';
+import { settings, saveSettings, resetKeys, bindKey, actionFor, keyLabel, ACTIONS, FIXED_KEYS } from './settings.js';
 import { makeTextures } from './textures.js';
-import { buildEnvironment } from './environment.js';
+import { buildEnvironment, DISTRICTS } from './environment.js';
 import { createWeather } from './weather.js';
-import { createObstacles, JUMP_TYPES, DODGE_TYPES } from './obstacles.js';
+import { createObstacles, JUMP_TYPES, DODGE_TYPES, SLIDE_TYPES, POWER_TYPES } from './obstacles.js';
 import { loadModels, createRunner, createFallbackRunner, createPedestrians } from './runner.js';
 import { createPostFX } from './postfx.js';
 
@@ -21,11 +22,17 @@ const ATTRACT_SPEED = 7;
 const SPAWN_RANGE = 175;
 const PLAYER_HALF_W = 0.28;
 const PLAYER_HALF_D = 0.3;
+const STAND_HEIGHT = 1.75;
+const SLIDE_HEIGHT = 0.9;
+const SLIDE_TIME = 0.75;
+const DISTRICT_LENGTH = 600;
 const BASE_FOV = 58;
+const ARCADE_URL = 'https://nbwillcox.github.io/arcades/';
 
 const state = {
   ready: false,
   running: false,
+  paused: false,
   dying: false,
   attract: true,
   lane: 1,
@@ -34,14 +41,27 @@ const state = {
   y: 0,
   vy: 0,
   grounded: true,
+  slide: 0,
+  slideQueued: false,
   speed: BASE_SPEED,
   distance: 0,
   startDistance: 0,
-  bonus: 0,
   nextSpawn: 0,
+  points: 0,
+  shards: 0,
+  combo: 0,
+  comboTimer: 0,
+  bestCombo: 0,
+  magnet: 0,
+  double: 0,
+  shield: false,
+  invuln: 0,
+  district: 0,
+  rowsSincePower: 0,
 };
 const speed01 = () => (state.speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED);
-const score = () => Math.floor(state.distance - state.startDistance + state.bonus);
+const score = () => Math.floor(state.points);
+const runDistance = () => state.distance - state.startDistance;
 
 // ---------- renderer ----------
 const quality = resolveQuality();
@@ -62,15 +82,18 @@ document.getElementById('app').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1500);
 const cam = { x: 0, y: 2.9, shake: 0, fall: 0 };
+const clock = new THREE.Clock();
+let time = 0;
 
 let audioOn = false;
+Audio.setVolumes(settings.music, settings.sfx);
 const tex = makeTextures();
 const env = buildEnvironment({ scene, renderer, quality, tex });
 const weather = createWeather({
   scene,
   quality,
   onThunder: () => {
-    if (audioOn) setTimeout(Audio.playThunder, 500);
+    if (audioOn && !state.paused) setTimeout(Audio.playThunder, 500);
   },
 });
 const obstacles = createObstacles({ scene, tex, registerWet: env.registerWet });
@@ -79,17 +102,21 @@ const fx = createPostFX(renderer, scene, camera, quality);
 let runner = null;
 let flash = 0;
 
-// ---------- HUD ----------
+// ---------- DOM ----------
 const $ = (id) => document.getElementById(id);
 const hudScore = $('hudScore');
 const hudSpeed = $('hudSpeed');
-const hudBest = $('hudBest');
 const startScreen = $('startScreen');
 const gameOverScreen = $('gameOverScreen');
+const pauseScreen = $('pauseScreen');
+const panels = { main: $('pauseMain'), settings: $('settingsPanel'), controls: $('controlsPanel') };
 const startBtn = $('startBtn');
 const saveBtn = $('submitScoreBtn');
 const nameInput = $('nameInput');
-const gfxBtn = $('gfxBtn');
+const pauseBtn = $('pauseBtn');
+const chips = $('chips');
+const isHidden = (el) => el.classList.contains('hidden');
+const gameOverVisible = () => !isHidden(gameOverScreen);
 
 function renderLeaderboard(target, highlightTs) {
   const scores = loadScores();
@@ -98,8 +125,7 @@ function renderLeaderboard(target, highlightTs) {
   scores.forEach((entry, i) => {
     const li = document.createElement('li');
     if (entry.ts === highlightTs) li.classList.add('me');
-    const cells = [`#${i + 1}`, entry.name, entry.score];
-    cells.forEach((text, k) => {
+    [`#${i + 1}`, entry.name, entry.score].forEach((text, k) => {
       const span = document.createElement('span');
       if (k === 0) span.className = 'rank';
       span.textContent = text;
@@ -109,24 +135,168 @@ function renderLeaderboard(target, highlightTs) {
   });
 }
 
+let chipText = '';
 function updateHud() {
   hudScore.textContent = score();
   hudSpeed.textContent = `${Math.round(state.speed * 3.6)} KM/H`;
+  const parts = [];
+  if (state.shield) parts.push('SHIELD');
+  if (state.magnet > 0) parts.push(`MAGNET ${Math.ceil(state.magnet)}`);
+  if (state.double > 0) parts.push(`x2 ${Math.ceil(state.double)}`);
+  if (state.combo > 1) parts.push(`COMBO x${state.combo}`);
+  const text = parts.join('|');
+  if (text === chipText) return;
+  chipText = text;
+  chips.innerHTML = '';
+  for (const p of parts) {
+    const el = document.createElement('span');
+    el.className = 'chip';
+    el.textContent = p;
+    chips.appendChild(el);
+  }
 }
-const refreshBest = () => (hudBest.textContent = `BEST: ${bestScore()}`);
+const refreshBest = () => ($('hudBest').textContent = `BEST: ${bestScore()}`);
 
-const choice = getGfxChoice();
-gfxBtn.textContent = `GFX: ${choice === 'auto' ? `AUTO (${quality.name})` : choice}`.toUpperCase();
+function popup(id, text, ms) {
+  const el = $(id);
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+const toast = (text) => popup('toast', text, 900);
+const banner = (text) => popup('banner', text, 2600);
+
+// ---------- arcade ----------
+const arcade = (() => {
+  try {
+    return window.parent !== window && window.parent.ARCADE ? window.parent.ARCADE : null;
+  } catch {
+    return null;
+  }
+})();
+function backToArcade() {
+  if (arcade) arcade.exitGame();
+  else window.location.href = ARCADE_URL;
+}
+document.querySelectorAll('[data-arcade]').forEach((b) => b.addEventListener('click', backToArcade));
+
+// ---------- pause, settings, controls ----------
+let rebinding = null;
+
+function showPanel(name) {
+  pauseScreen.classList.remove('hidden');
+  for (const k of Object.keys(panels)) panels[k].classList.toggle('hidden', k !== name);
+}
+
+function closePanel() {
+  rebinding = null;
+  if (state.paused) showPanel('main');
+  else pauseScreen.classList.add('hidden');
+}
+
+function pause() {
+  if (!state.running || state.paused) return;
+  state.paused = true;
+  Audio.stopMusic();
+  Audio.setRain(0);
+  pauseBtn.classList.add('hidden');
+  showPanel('main');
+}
+
+function resume() {
+  if (!state.paused) return;
+  state.paused = false;
+  pauseScreen.classList.add('hidden');
+  pauseBtn.classList.remove('hidden');
+  Audio.startMusic();
+  clock.getDelta();
+}
+
+document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => showPanel(b.dataset.open)));
+document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', closePanel));
+$('resumeBtn').addEventListener('click', resume);
+$('restartBtn').addEventListener('click', () => {
+  state.paused = false;
+  state.running = false;
+  pauseScreen.classList.add('hidden');
+  startGame();
+});
+pauseBtn.addEventListener('click', pause);
+window.addEventListener('blur', pause);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+});
+
+const musicVol = $('musicVol');
+const sfxVol = $('sfxVol');
+musicVol.value = settings.music;
+sfxVol.value = settings.sfx;
+function onVolume() {
+  settings.music = Number(musicVol.value);
+  settings.sfx = Number(sfxVol.value);
+  Audio.setVolumes(settings.music, settings.sfx);
+  saveSettings();
+}
+musicVol.addEventListener('input', onVolume);
+sfxVol.addEventListener('input', onVolume);
+
+function bindToggle(id, key) {
+  const btn = $(id);
+  const paint = () => (btn.textContent = settings[key] ? 'ON' : 'OFF');
+  paint();
+  btn.addEventListener('click', () => {
+    settings[key] = !settings[key];
+    saveSettings();
+    paint();
+  });
+}
+bindToggle('blurBtn', 'blur');
+bindToggle('shakeBtn', 'shake');
+
+const gfxBtn = $('gfxBtn');
+const gfxChoice = getGfxChoice();
+gfxBtn.textContent = (gfxChoice === 'auto' ? `AUTO (${quality.name})` : gfxChoice).toUpperCase();
 gfxBtn.addEventListener('click', () => {
   const next = cycleGfxChoice();
-  // inside a host frame (the arcade) a self-reload would drop the host's key hooks, so apply on next launch
-  if (window.parent !== window) gfxBtn.textContent = `GFX: ${next} (NEXT LAUNCH)`.toUpperCase();
+  // a tier change rebuilds the renderer; mid-run or inside a host frame it waits for the next launch
+  if (window.parent !== window || state.paused) gfxBtn.textContent = `${next} (NEXT LAUNCH)`.toUpperCase();
   else window.location.reload();
+});
+
+const ACTION_NAMES = { left: 'MOVE LEFT', right: 'MOVE RIGHT', jump: 'JUMP', slide: 'SLIDE', pause: 'PAUSE' };
+function renderBindings() {
+  const list = $('bindList');
+  list.innerHTML = '';
+  for (const action of ACTIONS) {
+    const row = document.createElement('div');
+    row.className = 'field';
+    const label = document.createElement('span');
+    label.textContent = ACTION_NAMES[action];
+    const alt = document.createElement('small');
+    alt.textContent = `also ${FIXED_KEYS[action].map(keyLabel).join(' / ')}`;
+    label.append(document.createElement('br'), alt);
+    const btn = document.createElement('button');
+    btn.className = 'btn small';
+    btn.textContent = rebinding === action ? 'PRESS A KEY' : keyLabel(settings.keys[action]);
+    btn.addEventListener('click', () => {
+      rebinding = action;
+      renderBindings();
+    });
+    row.append(label, btn);
+    list.appendChild(row);
+  }
+}
+renderBindings();
+$('resetKeysBtn').addEventListener('click', () => {
+  resetKeys();
+  rebinding = null;
+  renderBindings();
 });
 
 // ---------- actions ----------
 function tryChangeLane(dir) {
-  if (!state.running) return;
+  if (!state.running || state.paused) return;
   const next = Math.min(2, Math.max(0, state.lane + dir));
   if (next === state.lane) return;
   state.lane = next;
@@ -134,26 +304,53 @@ function tryChangeLane(dir) {
   Audio.playSwitch();
 }
 
+function endSlide() {
+  if (state.slide <= 0) return;
+  state.slide = 0;
+  runner.endSlide();
+}
+
 function tryJump() {
-  if (!state.running || !state.grounded) return;
+  if (!state.running || state.paused || !state.grounded) return;
+  endSlide();
   state.vy = JUMP_VELOCITY;
   state.grounded = false;
+  state.slideQueued = false;
   runner.jump();
   Audio.playJump();
 }
 
+function beginSlide() {
+  state.slide = SLIDE_TIME;
+  state.slideQueued = false;
+  runner.slide();
+  Audio.playSlide();
+}
+
+// in the air, slide slams the runner down and starts the slide on landing
+function trySlide() {
+  if (!state.running || state.paused) return;
+  if (!state.grounded) {
+    state.vy = Math.min(state.vy, -18);
+    state.slideQueued = true;
+  } else if (state.slide <= 0) beginSlide();
+}
+
 // ---------- obstacle rows ----------
 function place(category, lane, z) {
-  const types = category === 'jump' ? JUMP_TYPES : category === 'dodge' ? DODGE_TYPES : Math.random() < 0.58 ? JUMP_TYPES : DODGE_TYPES;
-  const order = [...types].sort(() => Math.random() - 0.5);
-  for (const type of order) {
+  let types = category === 'jump' ? JUMP_TYPES : category === 'dodge' ? DODGE_TYPES : SLIDE_TYPES;
+  if (category === 'any') {
+    const r = Math.random();
+    types = r < 0.45 ? JUMP_TYPES : r < 0.75 ? DODGE_TYPES : SLIDE_TYPES;
+  }
+  for (const type of [...types].sort(() => Math.random() - 0.5)) {
     const o = obstacles.spawn(type, LANES[lane], z);
     if (o) return o;
   }
   return null;
 }
 
-// every row leaves at least one lane that is clear or can be jumped
+// every row leaves at least one lane that is clear, jumpable or slidable
 function spawnRow(z) {
   const t = speed01();
   const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
@@ -161,16 +358,25 @@ function spawnRow(z) {
   let plan;
   if (roll < 0.55 - t * 0.25) plan = [[lanes[0], 'any']];
   else if (roll < 0.9 - t * 0.12) plan = [[lanes[0], 'any'], [lanes[1], 'any']];
-  else plan = [[lanes[0], 'dodge'], [lanes[1], 'any'], [lanes[2], 'jump']];
+  else plan = [[lanes[0], 'dodge'], [lanes[1], 'any'], [lanes[2], Math.random() < 0.6 ? 'jump' : 'slide']];
 
   const placed = [null, null, null];
   for (const [lane, category] of plan) placed[lane] = place(category, lane, z);
 
+  state.rowsSincePower++;
   placed.forEach((o, lane) => {
+    const x = LANES[lane];
     if (!o) {
-      if (Math.random() < 0.55) for (let k = 0; k < 4; k++) obstacles.spawnShard(LANES[lane], 1.0, z - 3 + k * 2.2);
+      if (state.rowsSincePower > 9 && Math.random() < 0.35) {
+        state.rowsSincePower = 0;
+        obstacles.spawnPower(POWER_TYPES[(Math.random() * POWER_TYPES.length) | 0], x, z);
+      } else if (Math.random() < 0.55) {
+        for (let k = 0; k < 4; k++) obstacles.spawnShard(x, 1.0, z - 3 + k * 2.2);
+      }
     } else if (o.userData.jumpable && Math.random() < 0.4) {
-      for (let k = -2; k <= 2; k++) obstacles.spawnShard(LANES[lane], 1.2 + 1.1 * (1 - (k * k) / 4) + o.userData.top * 0.3, z + k * 1.6);
+      for (let k = -2; k <= 2; k++) obstacles.spawnShard(x, 1.2 + 1.1 * (1 - (k * k) / 4) + o.userData.top * 0.3, z + k * 1.6);
+    } else if (o.userData.slidable && Math.random() < 0.5) {
+      for (let k = -1; k <= 1; k++) obstacles.spawnShard(x, 0.5, z + k * 1.8);
     }
   });
 }
@@ -185,7 +391,7 @@ function fillRoad() {
 // ---------- game flow ----------
 let quickStartAt = 0; // stops a mashed jump key from skipping the game-over screen
 const quickStart = () => {
-  if (performance.now() >= quickStartAt) startGame();
+  if (performance.now() >= quickStartAt && isHidden(pauseScreen)) startGame();
 };
 
 function startGame() {
@@ -195,6 +401,7 @@ function startGame() {
   obstacles.clear();
   Object.assign(state, {
     running: true,
+    paused: false,
     attract: false,
     lane: 1,
     targetX: 0,
@@ -202,23 +409,39 @@ function startGame() {
     y: 0,
     vy: 0,
     grounded: true,
+    slide: 0,
+    slideQueued: false,
     speed: BASE_SPEED,
     startDistance: state.distance,
-    bonus: 0,
     nextSpawn: state.distance + 42,
+    points: 0,
+    shards: 0,
+    combo: 0,
+    comboTimer: 0,
+    bestCombo: 0,
+    magnet: 0,
+    double: 0,
+    shield: false,
+    invuln: 0,
+    district: 0,
+    rowsSincePower: 0,
   });
   runner.reset();
   runner.setMode('run');
   fillRoad();
   startScreen.classList.add('hidden');
   gameOverScreen.classList.add('hidden');
+  pauseBtn.classList.remove('hidden');
   Audio.startMusic();
+  banner(`SECTOR 1 // ${DISTRICTS[0].name}`);
   updateHud();
 }
 
 function crash() {
   state.running = false;
   state.dying = true;
+  state.slide = 0;
+  pauseBtn.classList.add('hidden');
   runner.die();
   Audio.stopMusic();
   Audio.playCrash();
@@ -228,6 +451,7 @@ function crash() {
     state.dying = false;
     quickStartAt = performance.now() + 700;
     $('finalScore').textContent = score();
+    $('runStats').textContent = `${Math.floor(runDistance())} M  ·  ${state.shards} SHARDS  ·  BEST COMBO x${state.bestCombo}`;
     nameInput.value = '';
     saveBtn.disabled = false;
     saveBtn.textContent = 'Save';
@@ -252,43 +476,77 @@ nameInput.addEventListener('keydown', (e) => {
 
 // ---------- input ----------
 window.addEventListener('keydown', (e) => {
+  if (rebinding) {
+    e.preventDefault();
+    if (e.code !== 'Escape') bindKey(rebinding, e.code);
+    rebinding = null;
+    renderBindings();
+    return;
+  }
   if (document.activeElement === nameInput) return;
-  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+  const action = actionFor(e.code);
+  if (action || e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
-  const k = e.key.toLowerCase();
-  if (k === 'a' || k === 'arrowleft') tryChangeLane(-1);
-  else if (k === 'd' || k === 'arrowright') tryChangeLane(1);
-  else if (k === ' ' || k === 'arrowup' || k === 'w') {
-    if (state.running) tryJump();
-    else quickStart();
-  } else if (k === 'enter') quickStart();
+
+  if (!isHidden(pauseScreen)) {
+    if (action === 'pause') {
+      if (state.paused && !isHidden(panels.main)) resume();
+      else closePanel();
+    }
+    return;
+  }
+  if (!state.running) {
+    if (action === 'jump' || e.code === 'Enter') quickStart();
+    return;
+  }
+  if (action === 'left') tryChangeLane(-1);
+  else if (action === 'right') tryChangeLane(1);
+  else if (action === 'jump') tryJump();
+  else if (action === 'slide') trySlide();
+  else if (action === 'pause') pause();
 });
 
 let padLaneCooldown = 0;
-let padJumpPrev = false;
+const padPrev = { a: false, b: false, start: false };
 function pollGamepad(dt) {
   const pad = (navigator.getGamepads ? [...navigator.getGamepads()] : []).find((p) => p && p.connected);
   if (!pad) return;
-  padLaneCooldown -= dt;
-  const x = pad.axes[0] || 0;
-  if (padLaneCooldown <= 0) {
-    const dir = x < -0.5 || pad.buttons[14]?.pressed ? -1 : x > 0.5 || pad.buttons[15]?.pressed ? 1 : 0;
-    if (dir) {
-      tryChangeLane(dir);
-      padLaneCooldown = 0.2;
+  const btn = (i) => !!pad.buttons[i]?.pressed;
+  const a = btn(0);
+  const b = btn(1) || btn(13) || (pad.axes[1] || 0) > 0.6;
+  const start = btn(9);
+  if (start && !padPrev.start) {
+    if (state.paused) resume();
+    else if (state.running) pause();
+    else quickStart();
+  }
+  if (!state.paused) {
+    padLaneCooldown -= dt;
+    const x = pad.axes[0] || 0;
+    if (padLaneCooldown <= 0) {
+      const dir = x < -0.5 || btn(14) ? -1 : x > 0.5 || btn(15) ? 1 : 0;
+      if (dir) {
+        tryChangeLane(dir);
+        padLaneCooldown = 0.2;
+      }
     }
+    if (a && !padPrev.a) {
+      if (state.running) tryJump();
+      else if (document.activeElement !== nameInput) quickStart();
+    }
+    if (b && !padPrev.b) trySlide();
+  } else if (btn(1) && !padPrev.b) {
+    resume();
   }
-  const press = !!(pad.buttons[0]?.pressed || pad.buttons[9]?.pressed);
-  if (press && !padJumpPrev) {
-    if (state.running) tryJump();
-    else if (document.activeElement !== nameInput) quickStart();
-  }
-  padJumpPrev = press;
+  padPrev.a = a;
+  padPrev.b = b;
+  padPrev.start = start;
 }
 
 const touchControls = $('touchControls');
 if (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) touchControls.classList.add('active');
-function bindTouchZone(el, action) {
+function bindTouchZone(id, action) {
+  const el = $(id);
   const fire = () => {
     el.classList.add('active');
     setTimeout(() => el.classList.remove('active'), 120);
@@ -304,9 +562,10 @@ function bindTouchZone(el, action) {
   );
   el.addEventListener('mousedown', fire);
 }
-bindTouchZone($('tcLeft'), () => tryChangeLane(-1));
-bindTouchZone($('tcRight'), () => tryChangeLane(1));
-bindTouchZone($('tcJump'), tryJump);
+bindTouchZone('tcLeft', () => tryChangeLane(-1));
+bindTouchZone('tcRight', () => tryChangeLane(1));
+bindTouchZone('tcJump', tryJump);
+bindTouchZone('tcSlide', trySlide);
 
 let swipeX = null;
 let swipeY = null;
@@ -320,25 +579,80 @@ renderer.domElement.addEventListener('touchend', (e) => {
   const dy = e.changedTouches[0].clientY - swipeY;
   if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) tryChangeLane(dx > 0 ? 1 : -1);
   else if (dy < -40) tryJump();
+  else if (dy > 40) trySlide();
   swipeX = null;
 });
 
 // ---------- simulation ----------
-function hitObstacle() {
+const mult = () => (state.double > 0 ? 2 : 1);
+const magnetTarget = { x: 0, y: 0 };
+
+function onClear() {
+  state.combo++;
+  state.comboTimer = 4;
+  state.bestCombo = Math.max(state.bestCombo, state.combo);
+  const bonus = 20 * Math.min(state.combo, 5) * mult();
+  state.points += bonus;
+  toast(state.combo > 1 ? `COMBO x${state.combo}  +${bonus}` : `CLEAR  +${bonus}`);
+}
+
+function checkObstacles() {
+  const top = state.y + (state.slide > 0 ? SLIDE_HEIGHT : STAND_HEIGHT);
+  let hit = null;
   for (const o of obstacles.active) {
     const u = o.userData;
-    if (Math.abs(o.position.x - state.x) > u.halfW + PLAYER_HALF_W) continue;
+    if (u.cleared) continue;
+    const sameLane = Math.abs(o.position.x - state.x) <= u.halfW + PLAYER_HALF_W;
     const reach = u.halfD + PLAYER_HALF_D;
     // swept test: the obstacle travelled from prevZ to z this frame
-    if (o.position.z < -reach || u.prevZ > reach) continue;
-    if (state.y < u.top - 0.22) return o;
+    const overlapsZ = o.position.z >= -reach && u.prevZ <= reach;
+    if (sameLane && overlapsZ && state.y < u.top - 0.22 && top > (u.bottom || 0)) hit = o;
+    else if (o.position.z > reach) {
+      // passed without a hit: going over or under it in the same lane counts as a clear
+      u.cleared = true;
+      if (sameLane) onClear();
+    }
   }
-  return null;
+  if (!hit || state.invuln > 0) return;
+  if (state.shield) {
+    state.shield = false;
+    state.invuln = 1;
+    obstacles.dismiss(hit);
+    cam.shake = 0.7;
+    flash = 0.45;
+    Audio.playCrash();
+    toast('SHIELD BROKEN');
+  } else crash();
+}
+
+function collectPickups() {
+  for (let i = obstacles.shards.length - 1; i >= 0; i--) {
+    const s = obstacles.shards[i].position;
+    if (Math.abs(s.z) < 0.9 && Math.abs(s.x - state.x) < 0.9 && Math.abs(s.y - (state.y + 0.95)) < 1.15) {
+      obstacles.collectShard(i);
+      state.shards++;
+      state.points += 10 * mult();
+      Audio.playPickup();
+    }
+  }
+  for (let i = obstacles.powers.length - 1; i >= 0; i--) {
+    const p = obstacles.powers[i];
+    if (Math.abs(p.position.z) < 1 && Math.abs(p.position.x - state.x) < 1 && state.y < 1.6) {
+      const type = p.userData.type;
+      obstacles.collectPower(i);
+      if (type === 'magnet') state.magnet = 8;
+      else if (type === 'double') state.double = 10;
+      else state.shield = true;
+      Audio.playPower();
+      toast(type === 'double' ? 'DOUBLE SCORE' : type.toUpperCase());
+    }
+  }
 }
 
 function stepGame(dt) {
   state.speed = Math.min(MAX_SPEED, state.speed + ACCEL * dt);
   state.distance += state.speed * dt;
+  state.points += state.speed * dt * mult();
   state.x += (state.targetX - state.x) * Math.min(1, LANE_RATE * dt);
 
   if (!state.grounded) {
@@ -351,38 +665,49 @@ function stepGame(dt) {
       runner.land();
       cam.shake = Math.max(cam.shake, 0.35);
       Audio.playStep(weather.state.wet);
+      if (state.slideQueued) beginSlide();
     }
+  }
+  if (state.slide > 0 && state.slide - dt <= 0) endSlide();
+  else if (state.slide > 0) state.slide -= dt;
+
+  state.magnet = Math.max(0, state.magnet - dt);
+  state.double = Math.max(0, state.double - dt);
+  state.invuln = Math.max(0, state.invuln - dt);
+  if (state.comboTimer > 0) {
+    state.comboTimer -= dt;
+    if (state.comboTimer <= 0) state.combo = 0;
+  }
+
+  const district = Math.floor(runDistance() / DISTRICT_LENGTH);
+  if (district !== state.district) {
+    state.district = district;
+    state.points += 250 * mult();
+    banner(`SECTOR ${district + 1} // ${DISTRICTS[district % DISTRICTS.length].name}  +${250 * mult()}`);
   }
 
   fillRoad();
-  obstacles.update(dt, time, state.speed * dt, cam.x);
-
-  for (let i = obstacles.shards.length - 1; i >= 0; i--) {
-    const s = obstacles.shards[i].position;
-    if (Math.abs(s.z) < 0.9 && Math.abs(s.x - state.x) < 0.9 && Math.abs(s.y - (state.y + 0.95)) < 1.15) {
-      obstacles.collectShard(i);
-      state.bonus += 10;
-      Audio.playPickup();
-    }
-  }
-
-  const hit = hitObstacle();
-  if (hit) crash();
+  magnetTarget.x = state.x;
+  magnetTarget.y = state.y + 1;
+  obstacles.update(dt, time, state.speed * dt, cam.x, state.magnet > 0 ? magnetTarget : null);
+  collectPickups();
+  checkObstacles();
   Audio.setMusicIntensity(speed01());
   updateHud();
 }
 
 function updateCamera(dt, t) {
   cam.x += (state.x - cam.x) * (1 - Math.exp(-dt * 16));
-  cam.y += (2.9 + state.y * 0.45 - cam.y) * (1 - Math.exp(-dt * 9));
+  const low = state.slide > 0 ? 0.55 : 0;
+  cam.y += (2.9 + state.y * 0.45 - low - cam.y) * (1 - Math.exp(-dt * 9));
   cam.shake = Math.max(0, cam.shake - dt * 2.2);
-  const s = cam.shake * cam.shake * 0.25;
+  const s = settings.shake ? cam.shake * cam.shake * 0.25 : 0;
   // after a crash the camera lifts and tips down so the fallen runner stays in frame
   const down = state.dying || gameOverVisible() ? 1 : 0;
   cam.fall += (down - cam.fall) * (1 - Math.exp(-dt * 5));
   const f = cam.fall;
   camera.position.set(cam.x + (Math.random() - 0.5) * s, cam.y + (Math.random() - 0.5) * s + 1.3 * f, 4.9 + 1.4 * f);
-  camera.lookAt(cam.x, 1.15 + state.y * 0.35 - 0.7 * f, -10 + 10.5 * f);
+  camera.lookAt(cam.x, 1.15 + state.y * 0.35 - low * 0.5 - 0.7 * f, -10 + 10.5 * f);
   // widen with speed; on portrait screens trade vertical FOV for keeping all three lanes in view
   const fov = BASE_FOV + 9 * t;
   camera.fov = camera.aspect >= 1.25 ? fov : Math.min(100, THREE.MathUtils.radToDeg(2 * Math.atan((Math.tan(THREE.MathUtils.degToRad(fov) / 2) * 1.25) / camera.aspect)));
@@ -420,15 +745,14 @@ function adaptResolution(dt) {
   }
 }
 
-const clock = new THREE.Clock();
-let time = 0;
-
 function frame() {
   requestAnimationFrame(frame);
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
-  time += dt;
   pollGamepad(dt);
+  // paused: keep the last frame on screen and draw nothing (saves battery on phones)
+  if (state.paused) return;
+  time += dt;
 
   let runSpeed = 0;
   if (state.running) {
@@ -437,20 +761,22 @@ function frame() {
   } else if (state.attract) {
     runSpeed = ATTRACT_SPEED;
     state.distance += runSpeed * dt;
-    obstacles.update(dt, time, runSpeed * dt, cam.x);
+    obstacles.update(dt, time, runSpeed * dt, cam.x, null);
   } else {
-    obstacles.update(dt, time, 0, cam.x);
+    obstacles.update(dt, time, 0, cam.x, null);
   }
   const t = state.running ? speed01() : 0;
 
   const pixelAngle = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (window.innerHeight * pixelRatio);
   weather.update(dt, time, state.distance, cam.x, runSpeed, pixelAngle);
-  env.update(dt, time, state.distance, weather.state);
+  env.update(dt, time, state.distance, weather.state, state.attract ? 0 : runDistance() / DISTRICT_LENGTH);
   if (audioOn) Audio.setRain(state.running ? weather.state.rain : weather.state.rain * 0.4);
 
   if (runner) {
     runner.root.position.x = state.x;
     if (!state.dying && !gameOverVisible()) runner.root.position.y = state.y;
+    // blink while the broken shield's grace period lasts
+    runner.root.visible = state.invuln <= 0 || Math.sin(time * 40) > 0;
     runner.setWet(weather.state.rain);
     runner.update(dt, { speed01: t, jog: state.attract, grounded: state.grounded, vy: state.vy, lateral: state.targetX - state.x });
   }
@@ -459,15 +785,13 @@ function frame() {
   flash = Math.max(0, flash - dt * 2.5);
   fx.lens.uTime.value = time;
   fx.lens.uFlash.value = flash;
-  fx.lens.uBlur.value = runSpeed > 0 ? 0.015 + 0.07 * t : 0;
+  fx.lens.uBlur.value = runSpeed > 0 && settings.blur ? 0.015 + 0.07 * t : 0;
 
   if (quality.shadows) renderer.shadowMap.needsUpdate = true;
   env.renderReflection(camera);
   fx.composer.render(dt);
   if (state.running) adaptResolution(rawDt);
 }
-
-const gameOverVisible = () => !gameOverScreen.classList.contains('hidden');
 
 renderLeaderboard($('leaderboardStart'), null);
 refreshBest();
@@ -477,7 +801,7 @@ frame();
 
 loadModels().then(({ soldier, xbot }) => {
   const onStep = () => {
-    if (state.running && state.grounded) Audio.playStep(weather.state.wet);
+    if (state.running && state.grounded && state.slide <= 0) Audio.playStep(weather.state.wet);
   };
   if (soldier) runner = createRunner(soldier, { onStep });
   else if (xbot) runner = createRunner(xbot, { flip: true, onStep });

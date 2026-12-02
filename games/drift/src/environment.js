@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LOOP = 288; // the street dressing repeats (re-randomised) every LOOP metres
 const BLOCK = 24;
@@ -11,6 +12,43 @@ const LAMP_MAX_Z = MAX_Z - LAMP_GAP; // keeps the pooled lights in phase with th
 const GROUND_PERIOD = 336;
 
 const wrap = (v, p) => ((v % p) + p) % p;
+
+// the city shifts mood as the run goes on
+export const DISTRICTS = [
+  { name: 'NEON CORE', fog: 0x090c1a, glow: 0x4a1440, neon: [0xff2bd6, 0x18e0ff, 0xffa040] },
+  { name: 'JADE MARKET', fog: 0x07140f, glow: 0x0f4a34, neon: [0x39ff88, 0xffd23f, 0x18e0ff] },
+  { name: 'EMBER ROW', fog: 0x160a08, glow: 0x5a2208, neon: [0xff5a36, 0xffa040, 0xff2bd6] },
+  { name: 'ULTRAVIOLET', fog: 0x0e0920, glow: 0x3a1a70, neon: [0xc77dff, 0x5ad1ff, 0xff2bd6] },
+];
+
+const HOLO_VERT = /* glsl */ `
+#include <common>
+#include <fog_pars_vertex>
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}
+`;
+const HOLO_FRAG = /* glsl */ `
+#include <common>
+#include <fog_pars_fragment>
+uniform sampler2D map;
+uniform float uTime;
+varying vec2 vUv;
+void main() {
+  vec2 uv = vUv;
+  float band = step(0.985, fract(uv.y * 3.0 - uTime * 0.35));
+  uv.x += band * 0.03 * sin(uTime * 40.0);
+  vec3 c = texture2D(map, uv).rgb;
+  c *= 1.7 * (0.88 + 0.12 * sin(uv.y * 420.0 + uTime * 6.0));
+  c *= 0.9 + 0.1 * step(0.5, fract(sin(floor(uTime * 9.0)) * 43758.5));
+  gl_FragColor = vec4(c, 1.0);
+  #include <fog_fragment>
+}
+`;
 
 const GROUND_PARS = /* glsl */ `
 uniform sampler2D tAsphalt;
@@ -339,6 +377,8 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
         emissiveIntensity: 1.6,
         roughnessMap: f.orm,
         metalnessMap: f.orm,
+        normalMap: f.normal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
         roughness: 1,
         metalness: 1,
       })
@@ -353,11 +393,21 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
     m.color.setScalar(SIGN_GLOW);
     return m;
   });
+  // animated holographic ad panels: scanlines, tearing and flicker
+  const holoTime = { value: 0 };
   const boardMats = tex.boards.map((t) => {
-    const m = new THREE.MeshBasicMaterial({ map: t });
-    m.color.setScalar(1.8);
+    const m = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+      vertexShader: HOLO_VERT,
+      fragmentShader: HOLO_FRAG,
+      fog: true,
+      side: THREE.DoubleSide,
+    });
+    m.uniforms.map = { value: t };
+    m.uniforms.uTime = holoTime;
     return m;
   });
+  const trimMats = [0x18e0ff, 0xff2bd6, 0xffa040, 0x7dff9a].map((c) => hdr(c, 2.6));
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.5, metalness: 0.7 });
   const awningMats = [0x8c1f1f, 0x16595c, 0x8a6a16, 0x2b2f6b].map((c) => registerWet(new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 })));
   const bladeGeo = new THREE.BoxGeometry(1.2, 3.6, 0.1);
@@ -376,14 +426,51 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
     const gap = pickOf([0, 0, 0, 3, 5]);
     const len = BLOCK - gap;
     const depth = 12 + R() * 6;
-    const h = R() < 0.25 ? 60 + R() * 60 : 16 + R() * 30;
-    const tower = new THREE.Mesh(worldBox(depth, h, len, 12, 18, R(), R()), pickOf(facadeMats));
-    tower.position.set(side * (FACADE_X + depth / 2), h / 2, 0);
-    g.add(tower);
+    const tall = R() < 0.3;
+    const h = tall ? 60 + R() * 60 : 18 + R() * 28;
+    const podiumH = tall ? 14 + R() * 10 : h * (0.55 + R() * 0.25);
+    const face = side * FACADE_X;
+    const facade = pickOf(facadeMats);
 
-    const ledge = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.3, len), frameMat);
-    ledge.position.set(side * (FACADE_X - 0.35), 4.55, 0);
-    g.add(ledge);
+    // massing: a street-wall podium with a narrower tower set back on top
+    const podium = new THREE.Mesh(worldBox(depth, podiumH, len, 12, 18, R(), R()), facade);
+    podium.position.set(face + (side * depth) / 2, podiumH / 2, 0);
+    g.add(podium);
+    const back = 1.5 + R() * 2.5;
+    const upperLen = len - 2 - R() * 5;
+    const upperH = h - podiumH;
+    const upper = new THREE.Mesh(worldBox(depth - back, upperH, upperLen, 12, 18, R(), R()), tall ? pickOf(facadeMats) : facade);
+    upper.position.set(face + side * (back + (depth - back) / 2), podiumH + upperH / 2, 0);
+    g.add(upper);
+
+    // all the dark relief (ledges, pilasters, balconies, AC units, roof plant) is merged into one draw call
+    const relief = [];
+    const trim = [];
+    const put = (list, w, hh, d, x, y, z) => {
+      const b = new THREE.BoxGeometry(w, hh, d);
+      b.translate(x, y, z);
+      list.push(b);
+    };
+    put(relief, 0.7, 0.3, len, face - side * 0.35, 4.55, 0);
+    put(relief, 0.5, 0.36, len + 0.2, face - side * 0.1, podiumH + 0.18, 0);
+    for (const z of [-len / 2 + 0.22, len / 2 - 0.22, 0]) put(relief, 0.34, podiumH, 0.44, face - side * 0.12, podiumH / 2, z);
+    if (R() < 0.55) {
+      for (let y = 7.6; y < podiumH - 2 && y < 27; y += 6) {
+        put(relief, 0.9, 0.12, len * 0.82, face - side * 0.45, y, 0);
+        put(relief, 0.05, 0.85, len * 0.82, face - side * 0.88, y + 0.48, 0);
+      }
+    }
+    for (let k = (R() * 5) | 0; k > 0; k--) put(relief, 0.5, 0.45, 0.8, face - side * 0.25, 6 + R() * Math.max(1, podiumH - 8), (R() - 0.5) * len * 0.85);
+    put(relief, 1.5, 1.2, 2.5, face + side * 0.9, podiumH + 0.6, (R() - 0.5) * len * 0.6);
+    put(relief, 2 + R() * 2, 1.5 + R() * 2, 2 + R() * 3, face + side * (back + 2 + R() * 4), h + 1, (R() - 0.5) * upperLen * 0.5);
+    put(relief, 0.09, 6 + R() * 9, 0.09, face + side * (back + 1.5), h + 4, (R() - 0.5) * upperLen * 0.5);
+    g.add(new THREE.Mesh(mergeGeometries(relief), frameMat));
+
+    // neon edge lighting
+    for (const z of [-len / 2 + 0.22, len / 2 - 0.22]) put(trim, 0.07, podiumH - 5.2, 0.07, face - side * 0.31, (podiumH + 5.2) / 2, z);
+    put(trim, 0.06, 0.06, len, face - side * 0.37, podiumH + 0.38, 0);
+    if (tall) put(trim, 0.08, 0.08, upperLen, face + side * (back - 0.05), h - 0.1, 0);
+    g.add(new THREE.Mesh(mergeGeometries(trim), pickOf(trimMats)));
 
     const shops = [];
     const sw = len / 3;
@@ -391,12 +478,12 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
       const z = -len / 2 + sw * (k + 0.5);
       const s = new THREE.Mesh(new THREE.PlaneGeometry(sw, 4.2), pickOf(shopMats));
       s.rotation.y = (-side * Math.PI) / 2;
-      s.position.set(side * (FACADE_X - 0.03), 2.26, z);
+      s.position.set(face - side * 0.03, 2.26, z);
       g.add(s);
       shops.push(s);
       if (R() < 0.4) {
         const a = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, sw * 0.8), pickOf(awningMats));
-        a.position.set(side * (FACADE_X - 0.75), 3.5, z);
+        a.position.set(face - side * 0.75, 3.5, z);
         a.rotation.z = side * 0.32;
         g.add(a);
       }
@@ -408,7 +495,7 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
       const s = new THREE.Mesh(bladeGeo, bladeFaces(pickOf(bladeMats)));
       const sc = 0.8 + R() * 0.8;
       s.scale.setScalar(sc);
-      s.position.set(side * (FACADE_X - 0.15 - 0.6 * sc), 6.4 + R() * 8, -len / 2 + R() * len);
+      s.position.set(face - side * (0.15 + 0.6 * sc), 6.4 + R() * 8, -len / 2 + R() * len);
       g.add(s);
       signs.push(s);
     }
@@ -416,20 +503,15 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
     if (R() < 0.3) {
       const b = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), pickOf(boardMats));
       b.rotation.y = (-side * Math.PI) / 2;
-      b.position.set(side * (FACADE_X - 0.06), 9 + R() * Math.max(1, Math.min(h, 34) - 15), (R() - 0.5) * (len - 9));
+      b.position.set(face - side * 0.5, 9 + R() * Math.max(1, Math.min(podiumH, 30) - 12), (R() - 0.5) * (len - 9));
       g.add(b);
     }
-    if (h < 34 && R() < 0.45) {
-      const b = new THREE.Mesh(new THREE.PlaneGeometry(10, 5), pickOf(boardMats));
-      b.material.side = THREE.DoubleSide;
-      b.rotation.y = -side * (Math.PI / 2 - 0.7);
-      b.position.set(side * (FACADE_X + 3), h + 3.4, 0);
+    if (R() < 0.45) {
+      // holo board standing on the setback terrace, angled toward the oncoming runner
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), pickOf(boardMats));
+      b.rotation.y = -side * (Math.PI / 2 - 0.75);
+      b.position.set(face + side * 0.9, podiumH + 3.3, 0);
       g.add(b);
-      for (const dz of [-3.5, 3.5]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.8, 0.2), frameMat);
-        leg.position.set(side * (FACADE_X + 3), h + 0.9, dz * 0.6);
-        g.add(leg);
-      }
     }
     g.userData = { shops, signs };
     return g;
@@ -609,7 +691,28 @@ export function buildEnvironment({ scene, renderer, quality, tex }) {
   const flickerA = bladeMats[1];
   const flickerB = bladeMats[6];
 
-  function update(dt, time, dist, w) {
+  const fogA = new THREE.Color();
+  const fogB = new THREE.Color();
+  const neonTmp = new THREE.Color();
+
+  // mood: district index as a float; the last fifth of each district cross-fades into the next
+  function applyMood(mood) {
+    const n = DISTRICTS.length;
+    const i = Math.floor(mood) % n;
+    const a = DISTRICTS[i];
+    const b = DISTRICTS[(i + 1) % n];
+    const f = THREE.MathUtils.smoothstep(mood - Math.floor(mood), 0.8, 1);
+    fogA.setHex(a.fog).lerp(fogB.setHex(b.fog), f);
+    scene.fog.color.copy(fogA);
+    scene.background.copy(fogA);
+    skyUniforms.uHorizon.value.copy(fogA);
+    skyUniforms.uGlow.value.setHex(a.glow).lerp(fogB.setHex(b.glow), f);
+    neonLights.forEach((o, j) => o.l.color.setHex(a.neon[j % 3]).lerp(neonTmp.setHex(b.neon[j % 3]), f));
+  }
+
+  function update(dt, time, dist, w, mood) {
+    applyMood(mood);
+    holoTime.value = time;
     for (const s of scrollers) {
       const z = wrap(s.base + dist, LOOP) - LOOP + MAX_Z;
       if (s.onWrap && z < s.obj.position.z - 1) s.onWrap(s.obj);

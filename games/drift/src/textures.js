@@ -113,6 +113,29 @@ function neonText(ctx, text, x, y, size, color, maxW) {
   ctx.restore();
 }
 
+function normalFromHeight(canvas, strength) {
+  const W = canvas.width;
+  const H = canvas.height;
+  const src = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const [c, x] = cv(W, H);
+  const out = x.createImageData(W, H);
+  const hAt = (px, py) => src[(((py + H) % H) * W + ((px + W) % W)) * 4] / 255;
+  for (let y = 0; y < H; y++) {
+    for (let px = 0; px < W; px++) {
+      const nx = (hAt(px - 1, y) - hAt(px + 1, y)) * strength;
+      const ny = (hAt(px, y + 1) - hAt(px, y - 1)) * strength;
+      const il = 1 / Math.hypot(nx, ny, 1);
+      const i = (y * W + px) * 4;
+      out.data[i] = (nx * il * 0.5 + 0.5) * 255;
+      out.data[i + 1] = (ny * il * 0.5 + 0.5) * 255;
+      out.data[i + 2] = (il * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  }
+  x.putImageData(out, 0, 0);
+  return canvasTex(c, { srgb: false, repeat: true });
+}
+
 function makeAsphalt() {
   const S = 512;
   const r = makeRng(7);
@@ -246,6 +269,10 @@ function makeFacade(seed) {
   ex.fillRect(0, 0, W, H);
   ox.fillStyle = 'rgb(0,215,0)';
   ox.fillRect(0, 0, W, H);
+  // height field: recessed glass, proud ledges and units — turned into a normal map below
+  const [hc, hx] = cv(W, H);
+  hx.fillStyle = '#808080';
+  hx.fillRect(0, 0, W, H);
   for (let i = 0; i < 90; i++) {
     x.fillStyle = `rgba(0,0,0,${0.03 + r() * 0.09})`;
     x.fillRect(r() * W, 0, 1 + r() * 4, H);
@@ -281,6 +308,10 @@ function makeFacade(seed) {
       x.fillRect(wx, wy, ww, wh);
       ox.fillStyle = 'rgb(0,26,235)';
       ox.fillRect(wx, wy, ww, wh);
+      hx.fillStyle = '#b8b8b8';
+      hx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+      hx.fillStyle = '#282828';
+      hx.fillRect(wx, wy, ww, wh);
       if (r() < lit) {
         const col2 = pick(r, WINDOW_LIGHTS);
         const b = 0.45 + r() * 0.55;
@@ -315,17 +346,22 @@ function makeFacade(seed) {
         x.fillRect(wx + ww * 0.2, wy + wh + 3, ww * 0.6, rh * 0.14);
         ox.fillStyle = 'rgb(0,130,160)';
         ox.fillRect(wx + ww * 0.2, wy + wh + 3, ww * 0.6, rh * 0.14);
+        hx.fillStyle = '#f0f0f0';
+        hx.fillRect(wx + ww * 0.2, wy + wh + 3, ww * 0.6, rh * 0.14);
       }
     }
     x.fillStyle = 'rgba(255,255,255,0.06)';
     x.fillRect(0, row * rh, W, 2);
     x.fillStyle = 'rgba(0,0,0,0.35)';
     x.fillRect(0, row * rh + 2, W, 3);
+    hx.fillStyle = '#e0e0e0';
+    hx.fillRect(0, row * rh, W, 5);
   }
   return {
     map: canvasTex(c, { repeat: true }),
     emissive: canvasTex(ec, { repeat: true }),
     orm: canvasTex(oc, { srgb: false, repeat: true }),
+    normal: normalFromHeight(hc, 2.2),
   };
 }
 

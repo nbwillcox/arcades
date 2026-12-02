@@ -85,7 +85,7 @@ window.ARCADE_GAMES = [
 
   { id: 'drift', name: 'Neon Drift', genre: 'action', hue: 185, t: 1, mouse: 0,
     tag: 'Sprint a rain-soaked neon street: hurdle dumpsters and robo-dogs, dodge noodle carts and androids, outrun the speed ramp.',
-    keys: [['Lanes', 'A D / arrows / stick'], ['Jump', 'Space / W / A button'], ['Mobile', 'Tap left / right / center']] },
+    keys: [['Lanes', 'A D / arrows / stick'], ['Jump', 'Space / Up / A button'], ['Slide', 'S / Down / B button'], ['Pause', 'Esc / P / Start']] },
 
   // ---- PUZZLE & MAZE ------------------------------------------------------
   { id: 'pac', name: 'Space Pac', genre: 'puzzle', hue: 55, t: 1, mouse: 0,

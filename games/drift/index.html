@@ -6,121 +6,107 @@
 <title>NEON DRIFT // Endless Cyber Runner</title>
 <meta name="description" content="A fast-paced cyberpunk endless runner built with three.js." />
 <style>
-  :root{
-    --neon-cyan:#0ff0fc;
-    --neon-magenta:#ff2bd6;
-    --neon-yellow:#faff00;
-    --bg:#05030a;
-  }
+  :root{ --cyan:#0ff0fc; --magenta:#ff2bd6; --yellow:#faff00; --bg:#05030a; }
   html,body{
-    margin:0; padding:0; width:100%; height:100%;
-    background:var(--bg);
-    overflow:hidden;
-    font-family:'Courier New', monospace;
-    color:var(--neon-cyan);
-    touch-action:none;
-    -webkit-user-select:none; user-select:none;
+    margin:0; padding:0; width:100%; height:100%; background:var(--bg); overflow:hidden;
+    font-family:'Courier New', monospace; color:var(--cyan);
+    touch-action:none; -webkit-user-select:none; user-select:none;
   }
   #app{ position:fixed; inset:0; }
   canvas{ display:block; width:100%; height:100%; }
+  .hidden{ display:none !important; }
 
   .hud{
-    position:fixed; top:0; left:0; right:0;
+    position:fixed; top:0; left:0; right:0; z-index:10; pointer-events:none;
     display:flex; justify-content:space-between; align-items:flex-start;
-    padding:14px 18px; pointer-events:none;
-    z-index:10;
-    text-shadow:0 0 8px var(--neon-cyan), 0 0 2px #fff;
+    padding:calc(12px + env(safe-area-inset-top)) 16px 0;
+    text-shadow:0 0 8px var(--cyan), 0 0 2px #fff;
   }
   .hud .score{ font-size:clamp(20px,4vw,34px); font-weight:bold; letter-spacing:2px; }
-  .hud .speed{ font-size:clamp(11px,2vw,14px); opacity:.8; margin-top:4px; color:var(--neon-magenta); text-shadow:0 0 8px var(--neon-magenta); }
-  .hud .best{ text-align:right; font-size:clamp(11px,2vw,14px); color:var(--neon-yellow); text-shadow:0 0 8px var(--neon-yellow); }
+  .hud .speed{ font-size:clamp(11px,2vw,14px); margin-top:4px; color:var(--magenta); text-shadow:0 0 8px var(--magenta); }
+  .hud .right{ text-align:right; font-size:clamp(11px,2vw,14px); color:var(--yellow); text-shadow:0 0 8px var(--yellow); }
+  #chips{ display:flex; gap:6px; justify-content:flex-end; margin-top:6px; }
+  .chip{ border:1px solid currentColor; padding:2px 7px; font-size:11px; letter-spacing:1px; background:rgba(0,0,0,.45); }
+  #pauseBtn{
+    position:fixed; z-index:13; top:calc(10px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+    width:40px; height:34px; background:rgba(0,0,0,.35); border:1px solid var(--cyan); color:var(--cyan);
+    font-family:inherit; font-size:14px; letter-spacing:2px; cursor:pointer;
+  }
+  #toast, #banner{
+    position:fixed; left:0; right:0; z-index:11; text-align:center; pointer-events:none; opacity:0; transition:opacity .25s;
+    font-weight:bold; letter-spacing:4px;
+  }
+  #toast{ top:26%; font-size:clamp(16px,3.4vw,26px); color:var(--yellow); text-shadow:0 0 12px var(--yellow); }
+  #banner{ top:14%; font-size:clamp(14px,3vw,22px); color:#fff; text-shadow:0 0 12px var(--magenta), 0 0 26px var(--magenta); }
+  #toast.show, #banner.show{ opacity:1; }
 
   .overlay{
-    position:fixed; inset:0; z-index:20;
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center;
     background:radial-gradient(ellipse at center, rgba(6,4,14,.25), rgba(2,1,6,.82));
-    text-align:center; gap:14px; padding:20px;
+    text-align:center; gap:12px; padding:20px; overflow-y:auto;
   }
-  .hidden{ display:none !important; }
+  #pauseScreen{ background:rgba(3,2,8,.84); z-index:30; }
   .title{
-    font-size:clamp(34px,8vw,72px); font-weight:bold; letter-spacing:6px;
-    color:#fff;
-    text-shadow:0 0 10px var(--neon-cyan), 0 0 24px var(--neon-cyan), 0 0 46px var(--neon-magenta);
-    animation:flicker 3.2s infinite;
+    font-size:clamp(34px,8vw,72px); font-weight:bold; letter-spacing:6px; color:#fff;
+    text-shadow:0 0 10px var(--cyan), 0 0 24px var(--cyan), 0 0 46px var(--magenta);
   }
-  .subtitle{ color:var(--neon-magenta); text-shadow:0 0 10px var(--neon-magenta); font-size:clamp(12px,2.6vw,16px); letter-spacing:3px; margin-bottom:10px;}
-  @keyframes flicker{ 0%,100%{opacity:1;} 92%{opacity:1;} 93%{opacity:.6;} 94%{opacity:1;} 96%{opacity:.75;} 97%{opacity:1;} }
+  .title.sm{ font-size:clamp(24px,5.5vw,44px); }
+  .subtitle{ color:var(--magenta); text-shadow:0 0 10px var(--magenta); font-size:clamp(12px,2.6vw,16px); letter-spacing:3px; }
 
   .btn{
-    pointer-events:auto;
-    background:linear-gradient(180deg, rgba(15,240,252,.15), rgba(255,43,214,.08));
-    border:2px solid var(--neon-cyan);
-    color:var(--neon-cyan);
-    padding:12px 28px;
-    font-family:inherit; font-size:16px; letter-spacing:3px;
-    text-transform:uppercase;
-    cursor:pointer;
-    box-shadow:0 0 14px rgba(15,240,252,.5), inset 0 0 10px rgba(15,240,252,.2);
-    transition:all .15s ease;
+    pointer-events:auto; background:linear-gradient(180deg, rgba(15,240,252,.15), rgba(255,43,214,.08));
+    border:2px solid var(--cyan); color:var(--cyan); padding:11px 26px; min-width:210px;
+    font-family:inherit; font-size:15px; letter-spacing:3px; text-transform:uppercase; cursor:pointer;
+    box-shadow:0 0 14px rgba(15,240,252,.4), inset 0 0 10px rgba(15,240,252,.2);
   }
-  .btn:hover, .btn:active{ background:var(--neon-cyan); color:#02030a; box-shadow:0 0 26px var(--neon-cyan); }
+  .btn:hover, .btn:active, .btn:focus-visible{ background:var(--cyan); color:#02030a; outline:none; }
   .btn:disabled{ opacity:.45; pointer-events:none; }
-  .btn.small{ padding:6px 14px; font-size:11px; letter-spacing:2px; border-width:1px; }
+  .btn.small{ padding:7px 14px; min-width:0; font-size:11px; letter-spacing:2px; border-width:1px; }
+  .btn.alt{ border-color:var(--magenta); color:var(--magenta); box-shadow:0 0 14px rgba(255,43,214,.35); }
+  .btn.alt:hover, .btn.alt:focus-visible{ background:var(--magenta); color:#02030a; }
+  .row{ display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .menu{ display:flex; flex-direction:column; gap:10px; align-items:center; }
 
-  .controls-hint{
-    color:#8fe9ff; font-size:12px; opacity:.85; max-width:420px; line-height:1.6; letter-spacing:1px;
-  }
-  .controls-hint b{ color:var(--neon-yellow); }
-
-  .final-score{ font-size:clamp(26px,6vw,46px); color:var(--neon-yellow); text-shadow:0 0 14px var(--neon-yellow); }
+  .hint{ color:#8fe9ff; font-size:12px; opacity:.85; max-width:440px; line-height:1.6; letter-spacing:1px; }
+  .hint b{ color:var(--yellow); }
+  .final-score{ font-size:clamp(26px,6vw,46px); color:var(--yellow); text-shadow:0 0 14px var(--yellow); }
   .final-score span{ color:#fff; }
+  .stats{ font-size:12px; color:#cdfcff; letter-spacing:1px; }
 
-  .board{
-    list-style:none; margin:0; padding:0; width:min(320px,80vw);
-    font-size:13px; letter-spacing:1px; max-height:30vh; overflow-y:auto;
-  }
-  .board li{
-    display:flex; justify-content:space-between; gap:10px;
-    padding:4px 10px; border-bottom:1px solid rgba(15,240,252,.2);
-    color:#cdfcff;
-  }
-  .board li.me{ color:var(--neon-yellow); text-shadow:0 0 6px var(--neon-yellow); }
-  .board li .rank{ color:var(--neon-magenta); width:28px; }
-
+  .board{ list-style:none; margin:0; padding:0; width:min(320px,80vw); font-size:13px; letter-spacing:1px; max-height:24vh; overflow-y:auto; }
+  .board li{ display:flex; justify-content:space-between; gap:10px; padding:4px 10px; border-bottom:1px solid rgba(15,240,252,.2); color:#cdfcff; }
+  .board li.me{ color:var(--yellow); text-shadow:0 0 6px var(--yellow); }
+  .board li .rank{ color:var(--magenta); width:28px; }
   .name-entry{ display:flex; gap:8px; align-items:center; }
   #nameInput{
-    background:#0a0714; border:2px solid var(--neon-magenta); color:var(--neon-yellow);
-    font-family:inherit; font-size:16px; letter-spacing:3px; text-transform:uppercase;
-    padding:8px 10px; width:140px; text-align:center;
-    box-shadow:0 0 10px rgba(255,43,214,.4);
+    background:#0a0714; border:2px solid var(--magenta); color:var(--yellow); font-family:inherit; font-size:16px;
+    letter-spacing:3px; text-transform:uppercase; padding:8px 10px; width:120px; text-align:center;
   }
   #nameInput:focus{ outline:none; box-shadow:0 0 18px rgba(255,43,214,.7); }
 
-  .site-link{ position:fixed; bottom:10px; left:0; right:0; text-align:center; font-size:11px; color:#5fa; opacity:.7; z-index:15; letter-spacing:1px; pointer-events:none; }
-  .site-link a{ color:var(--neon-cyan); pointer-events:auto; text-decoration:none; }
+  .panel{ width:min(420px,88vw); display:flex; flex-direction:column; gap:10px; }
+  .field{ display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; letter-spacing:2px; color:#cdfcff; }
+  .field input[type=range]{ flex:1; max-width:210px; accent-color:var(--cyan); }
+  .field .btn{ min-width:150px; }
+  .field > span{ text-align:left; }
+  .field small{ color:#7fbfd0; font-size:10px; letter-spacing:1px; }
 
-  /* Touch controls */
-  #touchControls{
-    position:fixed; inset:0; z-index:12; display:none; pointer-events:none;
-  }
+  .site-link{ position:fixed; bottom:calc(6px + env(safe-area-inset-bottom)); left:0; right:0; text-align:center; font-size:10px; color:#5fa; opacity:.6; z-index:15; pointer-events:none; }
+  .site-link a{ color:var(--cyan); pointer-events:auto; text-decoration:none; }
+
+  #touchControls{ position:fixed; inset:0; z-index:12; display:none; pointer-events:none; }
   #touchControls.active{ display:block; }
-  .tc-zone{
-    position:absolute; bottom:0; width:33.33%; height:46%;
-    display:flex; align-items:flex-end; justify-content:center;
-    pointer-events:auto;
-  }
+  .tc-zone{ position:absolute; display:flex; align-items:flex-end; justify-content:center; pointer-events:auto; }
   .tc-zone .glyph{
-    width:64px; height:64px; margin-bottom:22px;
-    border:2px solid var(--neon-cyan); border-radius:50%;
-    display:flex; align-items:center; justify-content:center;
-    color:var(--neon-cyan); font-size:26px; opacity:.55;
-    box-shadow:0 0 14px rgba(15,240,252,.3);
+    width:58px; height:58px; margin-bottom:18px; border:2px solid var(--cyan); border-radius:50%;
+    display:flex; align-items:center; justify-content:center; color:var(--cyan); font-size:24px; opacity:.5;
     background:rgba(15,240,252,.05);
   }
-  .tc-zone.active .glyph{ opacity:1; background:rgba(15,240,252,.25); box-shadow:0 0 24px var(--neon-cyan); }
-  #tcLeft{ left:0; }
-  #tcJump{ left:33.33%; height:60%; }
-  #tcRight{ left:66.66%; }
+  .tc-zone.active .glyph{ opacity:1; background:rgba(15,240,252,.25); box-shadow:0 0 24px var(--cyan); }
+  #tcLeft{ left:0; bottom:0; width:33.33%; height:50%; }
+  #tcRight{ left:66.66%; bottom:0; width:33.34%; height:50%; }
+  #tcJump{ left:33.33%; bottom:22%; width:33.33%; height:34%; }
+  #tcSlide{ left:33.33%; bottom:0; width:33.33%; height:22%; }
 </style>
 </head>
 <body>
@@ -129,38 +115,85 @@
 <div class="hud">
   <div>
     <div class="score" id="hudScore">0</div>
-    <div class="speed" id="hudSpeed">SPEED 1.0x</div>
+    <div class="speed" id="hudSpeed">0 KM/H</div>
   </div>
-  <div class="best" id="hudBest">BEST: 0</div>
+  <div class="right">
+    <div id="hudBest">BEST: 0</div>
+    <div id="chips"></div>
+  </div>
 </div>
+<button id="pauseBtn" class="hidden" aria-label="Pause">II</button>
+<div id="banner"></div>
+<div id="toast"></div>
 
 <div class="overlay" id="startScreen">
   <div class="title">NEON DRIFT</div>
   <div class="subtitle">// ENDLESS CYBER RUNNER //</div>
-  <button class="btn" id="startBtn" disabled>Loading&hellip;</button>
-  <div class="controls-hint">
-    <b>A/D</b> or <b>&larr;/&rarr;</b> — switch lanes &nbsp;|&nbsp; <b>SPACE</b> — jump<br/>
-    Gamepad: <b>stick/D-pad</b> lanes, <b>A button</b> jump<br/>
-    Mobile: tap left / right / center to move &amp; jump
+  <div class="menu">
+    <button class="btn" id="startBtn" disabled>Loading&hellip;</button>
+    <div class="row">
+      <button class="btn small" data-open="settings">Settings</button>
+      <button class="btn small" data-open="controls">Controls</button>
+      <button class="btn small alt" data-arcade>Back to Arcade</button>
+    </div>
+  </div>
+  <div class="hint">
+    Jump the low stuff, <b>slide</b> under drones and clearance booms, dodge the rest.<br/>
+    Grab <b>magnet</b>, <b>shield</b> and <b>x2</b> pickups. Clear obstacles in a row for combo bonuses.
   </div>
   <ul id="leaderboardStart" class="board"></ul>
-  <button class="btn small" id="gfxBtn">GFX: AUTO</button>
 </div>
 
 <div class="overlay hidden" id="gameOverScreen">
-  <div class="title" style="font-size:clamp(28px,6vw,50px)">SYSTEM CRASH</div>
+  <div class="title sm">SYSTEM CRASH</div>
   <div class="final-score">SCORE: <span id="finalScore">0</span></div>
+  <div class="stats" id="runStats"></div>
   <div class="name-entry">
     <input id="nameInput" maxlength="3" placeholder="AAA" />
-    <button class="btn" id="submitScoreBtn">Save</button>
+    <button class="btn small" id="submitScoreBtn">Save</button>
   </div>
   <ul id="leaderboard" class="board"></ul>
-  <button class="btn" id="retryBtn">Retry</button>
+  <div class="menu">
+    <button class="btn" id="retryBtn">Retry</button>
+    <button class="btn small alt" data-arcade>Back to Arcade</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseScreen">
+  <div id="pauseMain" class="menu">
+    <div class="title sm">PAUSED</div>
+    <button class="btn" id="resumeBtn">Resume</button>
+    <button class="btn" id="restartBtn">Restart</button>
+    <button class="btn" data-open="settings">Settings</button>
+    <button class="btn" data-open="controls">Controls</button>
+    <button class="btn alt" data-arcade>Back to Arcade</button>
+  </div>
+
+  <div id="settingsPanel" class="panel hidden">
+    <div class="title sm">SETTINGS</div>
+    <label class="field">MUSIC <input type="range" id="musicVol" min="0" max="1" step="0.05" /></label>
+    <label class="field">SOUND FX <input type="range" id="sfxVol" min="0" max="1" step="0.05" /></label>
+    <div class="field">GRAPHICS <button class="btn small" id="gfxBtn">AUTO</button></div>
+    <div class="field">MOTION BLUR <button class="btn small" id="blurBtn">ON</button></div>
+    <div class="field">SCREEN SHAKE <button class="btn small" id="shakeBtn">ON</button></div>
+    <button class="btn" data-back>Back</button>
+  </div>
+
+  <div id="controlsPanel" class="panel hidden">
+    <div class="title sm">CONTROLS</div>
+    <div id="bindList"></div>
+    <div class="hint">Click a key to rebind, then press the new key. Gamepad: stick / D-pad to move, <b>A</b> jump, <b>B</b> slide, <b>Start</b> pause. Touch: tap zones or swipe.</div>
+    <div class="row">
+      <button class="btn small" id="resetKeysBtn">Reset keys</button>
+      <button class="btn small" data-back>Back</button>
+    </div>
+  </div>
 </div>
 
 <div id="touchControls">
   <div class="tc-zone" id="tcLeft"><div class="glyph">&#9664;</div></div>
-  <div class="tc-zone" id="tcJump"><div class="glyph">&#8593;</div></div>
+  <div class="tc-zone" id="tcJump"><div class="glyph">&#9650;</div></div>
+  <div class="tc-zone" id="tcSlide"><div class="glyph">&#9660;</div></div>
   <div class="tc-zone" id="tcRight"><div class="glyph">&#9654;</div></div>
 </div>
 

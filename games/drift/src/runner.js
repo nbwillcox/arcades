@@ -86,6 +86,7 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
   let deadT = 0;
   let deadY = 0;
   let lastPhase = 0;
+  let sliding = false;
 
   function fadeTo(next, d) {
     if (current === next) return;
@@ -113,6 +114,18 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
   }
 
   // knocked flat on his back, toward the camera, so the body never ends up inside the obstacle
+  function slide() {
+    sliding = true;
+    fadeTo(leap, 0.08);
+    leap.time = tLeap - 0.04;
+    leap.timeScale = 0.05;
+  }
+
+  function endSlide() {
+    sliding = false;
+    land();
+  }
+
   function die() {
     dead = true;
     deadT = 0;
@@ -122,6 +135,7 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
 
   function reset() {
     dead = false;
+    sliding = false;
     mixer.timeScale = 1;
     root.rotation.set(0, 0, 0);
     root.position.z = 0;
@@ -151,11 +165,12 @@ export function createRunner(gltf, { flip = false, onStep } = {}) {
     const k = 1 - Math.exp(-dt * 10);
     root.rotation.z += (-s.lateral * 0.16 - root.rotation.z) * k;
     root.rotation.y += (-s.lateral * 0.24 - root.rotation.y) * k;
-    const pitch = s.grounded ? -0.05 * s.speed01 : THREE.MathUtils.clamp(-s.vy * 0.022, -0.2, 0.22);
+    // no slide clip exists, so the held stride pose is tipped back onto the heels
+    const pitch = sliding ? 1.15 : s.grounded ? -0.05 * s.speed01 : THREE.MathUtils.clamp(-s.vy * 0.022, -0.2, 0.22);
     root.rotation.x += (pitch - root.rotation.x) * k;
   }
 
-  return { root, setMode, jump, land, die, reset, setWet, update };
+  return { root, setMode, jump, land, slide, endSlide, die, reset, setWet, update };
 }
 
 // last-resort stand-in if the character models can't be fetched
@@ -163,11 +178,18 @@ export function createFallbackRunner() {
   const c = createCharacter();
   const root = c.group;
   let dead = false;
+  let low = false;
   return {
     root,
     setMode() {},
     jump() {},
     land() {},
+    slide() {
+      low = true;
+    },
+    endSlide() {
+      low = false;
+    },
     setWet() {},
     die() {
       dead = true;
@@ -183,6 +205,7 @@ export function createFallbackRunner() {
       }
       c.update(dt, { grounded: s.grounded, speed: 8 + s.speed01 * 14 });
       root.rotation.z = -s.lateral * 0.12;
+      if (low) root.rotation.x = 1.1;
     },
   };
 }

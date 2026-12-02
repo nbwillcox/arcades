@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 
 // Street obstacles, pre-built into pools so nothing is allocated (or compiled) mid-run.
-// userData: top (collider height), halfW / halfD (footprint), jumpable, optional vz + update().
+// userData: top (collider height), bottom (clearance for sliding under), halfW / halfD (footprint),
+// jumpable / slidable, optional vz + update().
 
 export const JUMP_TYPES = ['dumpster', 'trash', 'barrier', 'robodog', 'cat'];
 export const DODGE_TYPES = ['vending', 'cart', 'arrowboard', 'pedestrian'];
+export const SLIDE_TYPES = ['boom', 'drone'];
+export const POWER_TYPES = ['magnet', 'shield', 'double'];
 const DESPAWN_Z = 12;
 
 export function createObstacles({ scene, tex, registerWet }) {
@@ -37,6 +40,8 @@ export function createObstacles({ scene, tex, registerWet }) {
     red: hdr(0xff2414, 4),
     lantern: hdr(0xff9a3c, 3.6),
     eyes: hdr(0xb6ff5a, 3),
+    rotor: new THREE.MeshBasicMaterial({ color: 0x1a1d22, transparent: true, opacity: 0.45 }),
+    cyan: hdr(0x18e0ff, 3.5),
     shard: std({ color: 0x2a1f00, emissive: 0xffc21a, emissiveIntensity: 3.2, roughness: 0.2, metalness: 0.4 }),
   };
   const cartSign = new THREE.MeshBasicMaterial({ map: tex.cartSign });
@@ -298,6 +303,67 @@ export function createObstacles({ scene, tex, registerWet }) {
     },
   };
 
+  builders.boom = function () {
+    const g = new THREE.Group();
+    for (const x of [-1.0, 1.0]) {
+      g.add(box(0.5, 0.12, 0.5, M.rubber, x, 0.06, 0));
+      g.add(box(0.09, 2.3, 0.09, M.steel, x, 1.2, 0));
+    }
+    g.add(box(2.1, 0.2, 0.1, M.hazard, 0, 1.36, 0));
+    const lit = arrowMat.clone();
+    lit.color.setScalar(2.2);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.75, 0.08), [M.plastic, M.plastic, M.plastic, M.plastic, lit, M.plastic]);
+    plate.position.y = 1.95;
+    g.add(plate);
+    g.userData = { top: 2.4, bottom: 1.22, halfW: 1.05, halfD: 0.2, jumpable: false, slidable: true };
+    return g;
+  };
+
+  builders.drone = function () {
+    const g = new THREE.Group();
+    const hull = new THREE.Group();
+    hull.add(box(0.9, 0.22, 0.9, M.gunmetal, 0, 0.5, 0));
+    hull.add(box(0.5, 0.42, 0.5, M.cardboard, 0, 0.21, 0));
+    hull.add(box(0.5, 0.04, 0.03, M.red, 0, 0.5, 0.46));
+    const rotors = [];
+    for (const x of [-0.6, 0.6]) {
+      for (const z of [-0.6, 0.6]) {
+        hull.add(box(0.06, 0.05, 0.06, M.steel, x, 0.62, z));
+        const r = new THREE.Mesh(G.cartWheel, M.rotor);
+        r.scale.set(1, 0.15, 1);
+        r.position.set(x, 0.66, z);
+        hull.add(r);
+        rotors.push(r);
+        const arm = box(Math.abs(x) * 1.6, 0.04, 0.05, M.steel, x / 2, 0.56, z / 2);
+        arm.rotation.y = Math.atan2(-z, x);
+        hull.add(arm);
+      }
+    }
+    for (const x of [-0.3, 0.3]) {
+      const l = new THREE.Mesh(G.lantern, M.cyan);
+      l.scale.setScalar(0.35);
+      l.position.set(x, 0.44, 0.46);
+      hull.add(l);
+    }
+    hull.position.y = 1.25;
+    g.add(hull);
+    const seed = R() * 6;
+    g.userData = {
+      top: 2.05,
+      bottom: 1.22,
+      halfW: 0.8,
+      halfD: 0.5,
+      jumpable: false,
+      slidable: true,
+      update(dt, t) {
+        hull.position.y = 1.25 + Math.sin(t * 2.4 + seed) * 0.05;
+        hull.rotation.z = Math.sin(t * 1.7 + seed) * 0.04;
+        for (const r of rotors) r.rotation.y += dt * 40;
+      },
+    };
+    return g;
+  };
+
   const pools = {};
   const active = [];
 
@@ -323,6 +389,7 @@ export function createObstacles({ scene, tex, registerWet }) {
     inst.visible = true;
     inst.position.set(x, 0, z);
     inst.userData.prevZ = z;
+    inst.userData.cleared = false;
     active.push(inst);
     return inst;
   }
@@ -353,7 +420,47 @@ export function createObstacles({ scene, tex, registerWet }) {
   // anything that has passed the runner is dropped before it can sweep through the chase camera
   const inCameraPath = (p, camX, half) => p.z > 1.4 && Math.abs(p.x - camX) < half;
 
-  function update(dt, time, dz, camX) {
+  function dismiss(inst) {
+    inst.visible = false;
+    const i = active.indexOf(inst);
+    if (i >= 0) active.splice(i, 1);
+  }
+
+  // ---------- power-ups ----------
+  const POWER_LOOK = { magnet: [0x18e0ff, new THREE.TorusGeometry(0.3, 0.09, 8, 20)], shield: [0x5a8bff, new THREE.IcosahedronGeometry(0.36, 0)], double: [0xff2bd6, new THREE.OctahedronGeometry(0.34, 0)] };
+  const powerPool = {};
+  for (const type of POWER_TYPES) {
+    const [hex, geo] = POWER_LOOK[type];
+    powerPool[type] = Array.from({ length: 2 }, () => {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(geo, hdr(hex, 3.2)));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.02, 6, 28), hdr(hex, 2));
+      g.add(ring);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.glow, color: hex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+      halo.scale.setScalar(2.2);
+      g.add(halo);
+      g.userData = { type, ring };
+      g.visible = false;
+      scene.add(g);
+      return g;
+    });
+  }
+  const powers = [];
+
+  function spawnPower(type, x, z) {
+    const p = powerPool[type].find((o) => !o.visible);
+    if (!p) return;
+    p.visible = true;
+    p.position.set(x, 1.15, z);
+    powers.push(p);
+  }
+
+  function collectPower(i) {
+    powers[i].visible = false;
+    powers.splice(i, 1);
+  }
+
+  function update(dt, time, dz, camX, magnet) {
     for (let i = active.length - 1; i >= 0; i--) {
       const o = active[i];
       const u = o.userData;
@@ -366,15 +473,31 @@ export function createObstacles({ scene, tex, registerWet }) {
         active.splice(i, 1);
       }
     }
+    for (let i = powers.length - 1; i >= 0; i--) {
+      const p = powers[i];
+      p.position.z += dz;
+      p.rotation.y += dt * 2.5;
+      p.userData.ring.rotation.x += dt * 3;
+      p.position.y = 1.15 + Math.sin(time * 3 + i) * 0.12;
+      if (p.position.z > DESPAWN_Z || inCameraPath(p.position, camX, 1.0)) collectPower(i);
+    }
     for (let i = shards.length - 1; i >= 0; i--) {
       const s = shards[i];
       s.position.z += dz;
       s.rotation.y += dt * 3.5;
+      if (magnet && s.position.z > -11 && s.position.z < 1.5) {
+        const k = Math.min(1, dt * 9);
+        s.position.x += (magnet.x - s.position.x) * k;
+        s.position.y += (magnet.y - s.position.y) * k;
+        s.position.z += Math.min(-s.position.z, 14 * dt);
+      }
       if (s.position.z > DESPAWN_Z || inCameraPath(s.position, camX, 1.0)) collectShard(i);
     }
   }
 
   function clear() {
+    for (const p of powers) p.visible = false;
+    powers.length = 0;
     for (const o of active) o.visible = false;
     active.length = 0;
     for (const s of shards) s.visible = false;
@@ -391,5 +514,5 @@ export function createObstacles({ scene, tex, registerWet }) {
     return inst;
   }
 
-  return { active, shards, spawn, spawnShard, collectShard, update, clear, addPedestrians, buildStatic, hasPedestrians: () => pools.pedestrian.length > 0 };
+  return { active, shards, powers, spawn, spawnShard, collectShard, spawnPower, collectPower, dismiss, update, clear, addPedestrians, buildStatic, hasPedestrians: () => pools.pedestrian.length > 0 };
 }
