@@ -576,27 +576,77 @@ function pollGamepad(dt) {
 
 const touchControls = $('touchControls');
 if (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) touchControls.classList.add('active');
-function bindTouchZone(id, action) {
-  const el = $(id);
-  const fire = () => {
-    el.classList.add('active');
-    setTimeout(() => el.classList.remove('active'), 120);
-    action();
-  };
-  el.addEventListener(
-    'touchstart',
-    (e) => {
-      e.preventDefault();
-      fire();
-    },
-    { passive: false }
-  );
-  el.addEventListener('mousedown', fire);
+
+// Thumb joystick. Touch anywhere in the lower area and the stick re-centres under the thumb; each
+// push past the threshold fires once (left / right lane, up jump, down slide) and re-arms near centre.
+const stick = $('stick');
+const knob = $('knob');
+const STICK_RANGE = 44;
+const STICK_FIRE = 24;
+const STICK_REARM = 11;
+const joy = { id: null, ox: 0, oy: 0, armedX: true, armedY: true };
+
+function stickMove(t) {
+  let dx = t.clientX - joy.ox;
+  let dy = t.clientY - joy.oy;
+  const len = Math.hypot(dx, dy);
+  if (len > STICK_RANGE) {
+    dx *= STICK_RANGE / len;
+    dy *= STICK_RANGE / len;
+  }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  if (Math.abs(dx) < STICK_REARM) joy.armedX = true;
+  if (Math.abs(dy) < STICK_REARM) joy.armedY = true;
+  if (joy.armedX && Math.abs(dx) > STICK_FIRE && Math.abs(dx) >= Math.abs(dy)) {
+    joy.armedX = false;
+    tryChangeLane(dx > 0 ? 1 : -1);
+  } else if (joy.armedY && Math.abs(dy) > STICK_FIRE && Math.abs(dy) > Math.abs(dx)) {
+    joy.armedY = false;
+    if (dy < 0) tryJump();
+    else trySlide();
+  }
 }
-bindTouchZone('tcLeft', () => tryChangeLane(-1));
-bindTouchZone('tcRight', () => tryChangeLane(1));
-bindTouchZone('tcJump', tryJump);
-bindTouchZone('tcSlide', trySlide);
+
+function stickRelease() {
+  joy.id = null;
+  stick.classList.remove('held');
+  stick.style.left = '';
+  stick.style.bottom = '';
+  knob.style.transform = '';
+}
+
+touchControls.addEventListener(
+  'touchstart',
+  (e) => {
+    e.preventDefault();
+    if (joy.id !== null) return;
+    const t = e.changedTouches[0];
+    const box = touchControls.getBoundingClientRect();
+    joy.id = t.identifier;
+    joy.ox = Math.min(box.right - 64, Math.max(box.left + 64, t.clientX));
+    joy.oy = Math.min(box.bottom - 64, Math.max(box.top + 64, t.clientY));
+    joy.armedX = true;
+    joy.armedY = true;
+    stick.classList.add('held');
+    stick.style.left = `${joy.ox - box.left}px`;
+    stick.style.bottom = `${box.bottom - joy.oy - 60}px`;
+    stickMove(t);
+  },
+  { passive: false }
+);
+touchControls.addEventListener(
+  'touchmove',
+  (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === joy.id) stickMove(t);
+  },
+  { passive: false }
+);
+for (const type of ['touchend', 'touchcancel']) {
+  touchControls.addEventListener(type, (e) => {
+    for (const t of e.changedTouches) if (t.identifier === joy.id) stickRelease();
+  });
+}
 
 let swipeX = null;
 let swipeY = null;

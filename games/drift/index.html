@@ -94,19 +94,24 @@
   .site-link{ position:fixed; bottom:calc(6px + env(safe-area-inset-bottom)); left:0; right:0; text-align:center; font-size:10px; color:#5fa; opacity:.6; z-index:15; pointer-events:none; }
   .site-link a{ color:var(--cyan); pointer-events:auto; text-decoration:none; }
 
-  #touchControls{ position:fixed; inset:0; z-index:12; display:none; pointer-events:none; }
+  /* thumb joystick: the lower part of the screen is the touch area, the stick jumps to the thumb */
+  #touchControls{ position:fixed; left:0; right:0; bottom:0; height:46%; z-index:12; display:none; }
   #touchControls.active{ display:block; }
-  .tc-zone{ position:absolute; display:flex; align-items:flex-end; justify-content:center; pointer-events:auto; }
-  .tc-zone .glyph{
-    width:58px; height:58px; margin-bottom:18px; border:2px solid var(--cyan); border-radius:50%;
-    display:flex; align-items:center; justify-content:center; color:var(--cyan); font-size:24px; opacity:.5;
-    background:rgba(15,240,252,.05);
+  #stick{
+    position:absolute; left:50%; bottom:calc(26px + env(safe-area-inset-bottom)); width:120px; height:120px; margin-left:-60px;
+    border:2px solid rgba(15,240,252,.55); border-radius:50%; background:rgba(15,240,252,.06);
+    box-shadow:0 0 18px rgba(15,240,252,.25), inset 0 0 18px rgba(15,240,252,.12); pointer-events:none;
   }
-  .tc-zone.active .glyph{ opacity:1; background:rgba(15,240,252,.25); box-shadow:0 0 24px var(--cyan); }
-  #tcLeft{ left:0; bottom:0; width:33.33%; height:50%; }
-  #tcRight{ left:66.66%; bottom:0; width:33.34%; height:50%; }
-  #tcJump{ left:33.33%; bottom:22%; width:33.33%; height:34%; }
-  #tcSlide{ left:33.33%; bottom:0; width:33.33%; height:22%; }
+  #stick.held{ border-color:var(--cyan); background:rgba(15,240,252,.12); }
+  #stick .tick{ position:absolute; color:rgba(15,240,252,.6); font-size:13px; }
+  #stick .tick.u{ top:5px; left:50%; transform:translateX(-50%); }
+  #stick .tick.d{ bottom:5px; left:50%; transform:translateX(-50%); }
+  #stick .tick.l{ left:7px; top:50%; transform:translateY(-50%); }
+  #stick .tick.r{ right:7px; top:50%; transform:translateY(-50%); }
+  #knob{
+    position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #bffcff, var(--cyan) 55%, #0a8a96); box-shadow:0 0 16px var(--cyan); opacity:.85;
+  }
 </style>
 </head>
 <body>
@@ -182,7 +187,7 @@
   <div id="controlsPanel" class="panel hidden">
     <div class="title sm">CONTROLS</div>
     <div id="bindList"></div>
-    <div class="hint">Click a key to rebind, then press the new key. Gamepad: stick / D-pad to move, <b>A</b> jump, <b>B</b> slide, <b>Start</b> pause. Touch: tap zones or swipe.</div>
+    <div class="hint">Click a key to rebind, then press the new key. Gamepad: stick / D-pad to move, <b>A</b> jump, <b>B</b> slide, <b>Start</b> pause. Touch: thumb stick &mdash; flick left / right to change lane, up to jump, down to slide.</div>
     <div class="row">
       <button class="btn small" id="resetKeysBtn">Reset keys</button>
       <button class="btn small" data-back>Back</button>
@@ -191,10 +196,10 @@
 </div>
 
 <div id="touchControls">
-  <div class="tc-zone" id="tcLeft"><div class="glyph">&#9664;</div></div>
-  <div class="tc-zone" id="tcJump"><div class="glyph">&#9650;</div></div>
-  <div class="tc-zone" id="tcSlide"><div class="glyph">&#9660;</div></div>
-  <div class="tc-zone" id="tcRight"><div class="glyph">&#9654;</div></div>
+  <div id="stick">
+    <span class="tick u">&#9650;</span><span class="tick d">&#9660;</span><span class="tick l">&#9664;</span><span class="tick r">&#9654;</span>
+    <div id="knob"></div>
+  </div>
 </div>
 
 <div class="site-link">NEON DRIFT by <a href="https://nictools.dev" target="_blank" rel="noopener">nictools.dev</a> &mdash; free to play &amp; share, non-commercial use only</div>
