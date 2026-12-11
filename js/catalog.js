@@ -106,6 +106,9 @@ window.ARCADE_GAMES = [
   { id: 'bert', name: 'Space Bert', genre: 'puzzle', hue: 28, t: 1, mouse: 1,
     tag: 'Hop every cube of the pyramid to change its colour. Dodge the snake and the bouncing balls.',
     keys: [['Hop', 'Q E Z C / click'], ['Pause', 'P / Esc']] },
+  { id: 'flipmatch', name: 'FlipMatch', genre: 'puzzle', hue: 45, t: 1, mouse: 1,
+    tag: 'Cozy card matching: pick one of ten art decks, deal 10 to 100 cards and find every pair.',
+    keys: [['Move', 'WASD / arrows / stick'], ['Flip', 'Space / click / A'], ['Pause', 'Esc / P / Start']] },
 
   // ---- RACING & DRIVING ---------------------------------------------------
   { id: 'fzero', name: 'F-Space Zero', genre: 'race', hue: 205, t: 1, mouse: 0,
