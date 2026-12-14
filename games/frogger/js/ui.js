@@ -11,6 +11,7 @@
     UI.cur = name;
     document.body.classList.toggle('menu-open', !!name);
     if (name === 'scores') UI.renderScores();
+    if (name === 'pause') $('btnQuit').textContent = G.game.mode === 'endless' ? 'END RUN' : 'QUIT TO TITLE';
     setTimeout(() => {
       const sec = $(name);
       if (!sec || sec.classList.contains('hidden')) return;
@@ -72,7 +73,7 @@
     on('btnSettings', () => { UI.back = 'title'; UI.show('settings'); });
     on('btnResume', () => G.main.resume());
     on('btnPauseSettings', () => { UI.back = 'pause'; UI.show('settings'); });
-    on('btnQuit', () => G.main.toTitle());
+    on('btnQuit', () => (G.game.mode === 'endless' ? G.main.endRun() : G.main.toTitle()));
     on('btnSettingsBack', () => UI.show(UI.back));
     on('btnScoresPlay', () => G.main.startGame());
     on('btnScoresBack', () => G.main.toTitle());

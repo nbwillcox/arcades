@@ -162,6 +162,13 @@
     if (A.ctx) A.ctx.resume();
   };
 
+  M.endRun = function () {
+    if (M.mode !== 'pause') return;
+    M.resume();
+    Game.endRun();
+    Game.onOver();
+  };
+
   let last = 0, acc = 0, musicKicked = false;
   M._render = (dt) => render(dt);
   function frame(now) {

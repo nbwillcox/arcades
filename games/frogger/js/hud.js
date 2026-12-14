@@ -60,6 +60,9 @@
       ctx.fillStyle = lowT ? (Math.floor(g.time * 6) % 2 ? '#ff5a5a' : '#ffb04a') : '#7dff6a'; ctx.fillRect(tx, H - 36, tw * k, 14);
       txt(ctx, 'TIME', tx + tw / 2, H - 42, 10, 'rgba(220,240,255,0.8)', 'center', 800);
     } else {
+      const fx = lh ? sx0 - 16 : sx0 + 16;
+      GFX.draw(ctx, spr.frog, fx, H - 44, 0, 0.62, 0.62);
+      txt(ctx, '∞', lh ? fx - 30 : fx + 30, H - 35, 28, '#7dff6a', 'center', 900);
       txt(ctx, 'STAY AHEAD OF THE VOID', W / 2, H - 28, 11, 'rgba(255,170,190,0.85)', 'center', 800);
     }
     if (g.slow > 0) txt(ctx, 'SLOW TIME ' + Math.ceil(g.slow), W / 2, H - 62, 12, '#ffd27a', 'center', 800);

@@ -12,7 +12,7 @@
   Game.reset = function (demo, mode) {
     this.demo = !!demo; this.mode = mode === 'endless' ? 'endless' : 'classic';
     if (!this.demo) G.scores.setMode(this.mode);
-    this.score = 0; this.lives = this.mode === 'endless' ? 1 : C.START_LIVES; this.level = 1;
+    this.score = 0; this.lives = this.mode === 'endless' ? Infinity : C.START_LIVES; this.level = 1;
     this.lifeIdx = 0; this.nextLifeAt = C.EXTRA_LIFE_AT[0];
     this.bays = [false, false, false, false, false]; this.bayBug = null; this.bayWorm = null; this.friend = null; this.pu = []; this.inv = null; this.slow = 0;
     this.cam = 0; this.camT = 0; this.camAuto = 0; this.moved = false; this.maxRow = 0;
@@ -146,8 +146,25 @@
   };
 
   Game.respawn = function () {
-    const F = this.frog = this.newFrog();
-    if (this.mode === 'endless') { F.row = Math.max(0, Math.floor(this.cam) + 1); }
+    const old = this.frog, F = this.frog = this.newFrog();
+    if (this.mode !== 'endless') return;
+    // back to the safe strip behind where the frog died; the void holds still until the next hop
+    const safe = (r) => { const l = this.rows.get(r); return !!l && (l.kind === 'safe' || l.kind === 'start'); };
+    const at = Math.max(0, Math.round(old.row)), min = Math.max(0, this.maxRow - 5);    // further back than this and the camera could not stay
+    let row = at;
+    while (row > min && !safe(row)) row--;
+    if (row < min || !safe(row)) { row = Math.max(at, min); while (!safe(row)) row++; }
+    const blocked = this.rows.get(row).blocked, dist = (c) => Math.abs((c + 0.5) * T - old.x);
+    const col = [...Array(C.COLS).keys()].filter((c) => !(blocked && blocked.has(c))).sort((a, b) => dist(a) - dist(b))[0];
+    F.row = row; F.x = (col + 0.5) * T;
+    this.cam = this.camAuto = Math.max(0, this.maxRow - 6, Math.min(this.cam, row - 2));
+    this.moved = false;
+  };
+
+  /* endless has infinite lives, so it never ends by itself: the player ends the run from the pause menu */
+  Game.endRun = function () {
+    this.over = true; this.overDone = true; this.frog.alive = false; this.banner = null;
+    A.music('off'); A.sfx.gameOver();
   };
 
   Game.land = function () {
@@ -293,7 +310,7 @@
     const target = Math.max(this.camAuto, this.maxRow - 6);
     if (target > this.cam) this.cam += (target - this.cam) * Math.min(1, 5 * dt) + 0.0001;
     Wd.endlessTo(this, Math.floor(this.cam) + 18);
-    const cut = Math.floor(this.cam) - 3;
+    const cut = Math.floor(this.cam) - 10;    // keep a few rows behind: a respawn can pull the camera back
     for (const r of [...this.rows.keys()]) if (r < cut) this.rows.delete(r);
     this.pu = this.pu.filter((p) => p.row >= cut);
     if (F.alive && F.row < this.cam - 0.75 && !F.hop) this.die('swept');
