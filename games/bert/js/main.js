@@ -127,10 +127,10 @@
   }
 
   /* ---------- app modes ---------- */
-  M.startGame = function () {
+  M.startGame = function (easy) {
     A.resume();
     I.clear();
-    Game.reset(false, G.debug.stage || 1);
+    Game.reset(false, G.debug.stage || 1, easy);
     Game.onOver = () => { M.mode = 'over'; UI.showGameOver(Game.score, Game.level); };
     if (G.debug.bot) Game.bot = true;
     M.mode = 'play';

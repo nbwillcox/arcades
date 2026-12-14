@@ -20,21 +20,22 @@
   const valid = (r, c) => r >= 0 && r < R && c >= 0 && c <= r;
 
   const Game = {
-    score: 0, lives: C.START_LIVES, stage: 0, level: 1, round: 1, world: 0, mode: 'one', n: 2, pal: PAL[0],
-    demo: false, bot: false, hi: 0, phase: 'ready', phaseT: 0, t: 0, freeze: 0, msg: null, onOver: null,
+    score: 0, lives: C.START_LIVES, stage: 0, level: 1, world: 0, mode: 'one', n: 2, pal: PAL[0],
+    demo: false, easy: false, bot: false, hi: 0, phase: 'ready', phaseT: 0, t: 0, freeze: 0, msg: null, onOver: null,
     tiles: [], pulse: [], enemies: [], discs: [], hero: null, ride: null, sp: {}, bonusLeft: 0, flashT: 0, stats: { hits: 0, falls: 0, tiles: 0, clears: 0 },
   };
   G.game = Game;
   Game.PAL = PAL; Game.P = P; Game.valid = valid;
 
   const snd = (name, a, b) => { if (!Game.demo && A.sfx[name]) A.sfx[name](a, b); };
-  const diff = () => (Game.demo ? 3 : Math.min(Game.stage, 18));
+  const diff = () => (Game.demo ? 3 : Game.easy ? 0 : Math.min(Game.stage, 18));
 
   /* ---------- setup ---------- */
-  Game.reset = function (demo, stage) {
+  Game.reset = function (demo, stage, easy) {
     Game.demo = !!demo;
+    Game.easy = !demo && !!easy;                               /* super easy: infinite lives, slow sparse enemies, no falling, finished cubes stay finished */
     Game.score = 0; Game.lives = G.debug && G.debug.lives ? G.debug.lives : C.START_LIVES;
-    Game.stage = demo ? 2 : Math.max(0, (stage || 1) - 1);
+    Game.stage = demo ? 0 : Math.max(0, (stage || 1) - 1);
     Game.nextLife = C.EXTRA_LIFE_AT;
     Game.hi = SC.best();
     Game.bot = Game.demo; Game.over = false;
@@ -44,8 +45,7 @@
   };
 
   function startRound(first) {
-    Game.level = Math.floor(Game.stage / C.ROUNDS) + 1;
-    Game.round = Game.stage % C.ROUNDS + 1;
+    Game.level = Game.stage + 1;                                /* one cleared pyramid finishes a level */
     Game.world = (Game.level - 1) % PAL.length;
     Game.pal = PAL[Game.world];
     Game.mode = MODES[(Game.level - 1) % MODES.length];
@@ -61,7 +61,7 @@
     resetSpawns();
     spawnHero();
     Game.phase = 'ready'; Game.phaseT = 0;
-    Game.msg = Game.demo ? null : { title: first ? 'GET READY' : 'LEVEL ' + Game.level + '  ROUND ' + Game.round, sub: first ? 'LEVEL ' + Game.level + '  ROUND ' + Game.round : '', t: 0, dur: 1.9 };
+    Game.msg = Game.demo ? null : { title: first ? 'GET READY' : 'LEVEL ' + Game.level, sub: first ? 'LEVEL ' + Game.level : '', t: 0, dur: 1.9 };
     if (!Game.demo) { snd('ready'); A.music('play', Game.level); }
   }
   function resetSpawns() {
@@ -81,6 +81,7 @@
   function stepTile(r, c) {
     const s = Game.tiles[r][c], m = Game.mode, top = Game.n - 1;
     let ns;
+    if (Game.easy && s === top) return;
     if (m === 'toggle') ns = 1 - s;
     else if (m === 'cycle') ns = (s + 1) % 3;
     else ns = Math.min(s + 1, top);
@@ -110,7 +111,7 @@
 
   function addScore(n) {
     Game.score += n;
-    if (Game.score >= Game.nextLife) {
+    if (!Game.easy && Game.score >= Game.nextLife) {
       Game.lives++; Game.nextLife += C.EXTRA_LIFE_EVERY;
       snd('extraLife'); FX.text(300, 120, '1UP', '#ffd24a', 26);
     }
@@ -121,6 +122,7 @@
   function hopHero(dir) {
     const h = Game.hero, d = DIRS[dir];
     const tr = h.r + d[0], tc = h.c + d[1], p = P(tr, tc);
+    if (Game.easy && !valid(tr, tc) && !discAt(tr, tc)) return;   /* super easy: no hopping off the edge */
     h.fx = h.x; h.fy = h.y; h.tx = p.x; h.ty = p.y; h.tr = tr; h.tc = tc;
     h.t = 0; h.dur = C.HOP; h.arc = d[0] > 0 ? 26 : 22; h.state = 'hop'; h.face = dir;
     snd('hop', d[0] > 0 ? 0 : 3);
@@ -182,6 +184,7 @@
     if (!Game.demo) loseLife();
   }
   function loseLife() {
+    if (Game.easy) return;
     Game.lives--;
     if (Game.lives <= 0) Game.over = true;
   }
@@ -219,11 +222,12 @@
   }
   function spawns(dt) {
     const d = diff(), sp = Game.sp;
+    if (Game.easy) dt *= 0.4;                                  /* super easy: everything arrives 2.5x less often */
     sp.red -= dt;
-    if (sp.red <= 0) { sp.red = Math.max(1.3, 3.2 - 0.11 * d) + U.rand(0, 1.1); if (count('red') < 2 + (d >= 7 ? 1 : 0) + (d >= 14 ? 1 : 0)) spawnDrop('red'); }
+    if (sp.red <= 0) { sp.red = Math.max(1.3, 3.2 - 0.11 * d) + U.rand(0, 1.1); if (count('red') < (Game.easy ? 1 : 2) + (d >= 7 ? 1 : 0) + (d >= 14 ? 1 : 0)) spawnDrop('red'); }
     sp.coily -= dt;
     if (sp.coily <= 0) { if (count('egg', 'coily') < (d >= 9 ? 2 : 1)) { spawnDrop('egg'); sp.coily = U.rand(3, 5); } else sp.coily = 1; }
-    if (d >= 1) { sp.green -= dt; if (sp.green <= 0) { sp.green = U.rand(9, 15); if (!count('green')) spawnDrop('green'); } }
+    if (d >= 1 || Game.easy) { sp.green -= dt; if (sp.green <= 0) { sp.green = U.rand(9, 15); if (!count('green')) spawnDrop('green'); } }
     if (d >= 2) { sp.slick -= dt; if (sp.slick <= 0) { sp.slick = U.rand(7, 11); if (count('slick') < 2) spawnDrop('slick'); } }
     if (d >= 4) { sp.ugg -= dt; if (sp.ugg <= 0) { sp.ugg = U.rand(11, 17); if (!count('ugg', 'wrong')) spawnSide(Math.random() < 0.5 ? 'ugg' : 'wrong'); } }
   }
@@ -245,7 +249,7 @@
     const spec = E[e.kind];
     if (e.kind === 'coily') {
       const ph = P.apply(null, heroCell()), d = diff();
-      const randP = Math.max(0.04, 0.32 - 0.03 * d);
+      const randP = Game.easy ? 0.55 : Math.max(0.04, 0.32 - 0.03 * d);
       let best = null, bd = 1e9;
       const opts = [];
       for (const k of DKEYS) { const v = DIRS[k], nr = e.r + v[0], nc = e.c + v[1]; if (valid(nr, nc)) opts.push([nr, nc]); }
@@ -300,6 +304,7 @@
       return;
     }
     if (frozen) return;
+    if (Game.easy) dt *= 0.55;                                 /* super easy: slow enemies */
     if (e.state === 'hatch') { e.hatchT -= dt; if (e.hatchT <= 0) { e.state = 'wait'; e.wait = 0.2; } return; }
     if (e.state === 'wait') { e.wait -= dt; if (e.wait <= 0) decide(e); return; }
     e.t += dt;
@@ -323,7 +328,7 @@
     Game.bonusLeft = Game.discs.filter((d) => !d.used).length;
     const rb = 1000 + 250 * (Game.level - 1);
     addScore(rb);
-    Game.msg = { title: 'ROUND CLEAR', sub: '+' + rb, t: 0, dur: 2.4 };
+    Game.msg = { title: 'LEVEL CLEAR', sub: '+' + rb, t: 0, dur: 2.4 };
     Game.cheerT = 0;
   }
 

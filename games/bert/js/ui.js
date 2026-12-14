@@ -64,6 +64,7 @@
   function bind() {
     const on = (id, fn) => $(id).addEventListener('click', () => { A.resume(); A.sfx.select(); fn(); });
     on('btnStart', () => G.main.startGame());
+    on('btnEasy', () => G.main.startGame(true));
     on('btnScores', () => { UI.back = 'title'; UI.lastIdx = -1; UI.show('scores'); });
     on('btnSettings', () => { UI.back = 'title'; UI.show('settings'); });
     on('btnResume', () => G.main.resume());

@@ -9,7 +9,6 @@
     ROWS: 7, HW: 38, HH: 19, D: 38, CX: 300, Y0: 215,
     HOP: 0.2, START_LIVES: 3,
     EXTRA_LIFE_AT: 10000, EXTRA_LIFE_EVERY: 20000,
-    ROUNDS: 4,
   };
   C.DY = C.HH + C.D;                                        /* screen distance between two rows of cubes */
 

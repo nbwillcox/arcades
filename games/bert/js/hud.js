@@ -55,12 +55,16 @@
     txt(ctx, 'SCORE', 18, 20, 11, '#ff9a3d', 'left', 800);
     txt(ctx, U.fmt(g.score), 18, 46, 26, '#ffffff', 'left', 800, 'rgba(255,190,120,0.8)');
     const hx = window.TK && window.TK.on ? W - 70 : W - 18;           /* the touch pause button sits in the corner */
-    txt(ctx, 'HIGH SCORE', hx, 20, 11, '#ff9a3d', 'right', 800);
-    txt(ctx, U.fmt(Math.max(g.hi, g.score)), hx, 46, 26, '#9fe8ff', 'right', 800, 'rgba(120,200,255,0.8)');
-    txt(ctx, 'LEVEL ' + g.level + '  ROUND ' + g.round, W / 2, 20, 12, '#9fe8ff', 'center', 800);
-    for (let i = 0; i < Math.max(0, g.lives - 1); i++) G.art.heroIcon(ctx, W / 2 - (Math.max(0, g.lives - 2)) * 14 + i * 28, 56, 0.55);
+    if (g.easy) txt(ctx, 'SUPER EASY', hx, 20, 11, '#7dff9a', 'right', 800);
+    else {
+      txt(ctx, 'HIGH SCORE', hx, 20, 11, '#ff9a3d', 'right', 800);
+      txt(ctx, U.fmt(Math.max(g.hi, g.score)), hx, 46, 26, '#9fe8ff', 'right', 800, 'rgba(120,200,255,0.8)');
+    }
+    txt(ctx, 'LEVEL ' + g.level, W / 2, 20, 12, '#9fe8ff', 'center', 800);
+    if (g.easy) { G.art.heroIcon(ctx, W / 2 - 16, 56, 0.55); txt(ctx, '\u221E', W / 2 + 2, 60, 28, '#7dff9a', 'left', 800); }
+    else for (let i = 0; i < Math.max(0, g.lives - 1); i++) G.art.heroIcon(ctx, W / 2 - (Math.max(0, g.lives - 2)) * 14 + i * 28, 56, 0.55);
     /* the colour sequence the cubes have to be hopped through */
-    const A = G.art, pal = g.pal, m = g.mode;
+    const A = G.art, pal = g.pal, m = g.easy ? (g.n === 3 ? 'two' : 'one') : g.mode;   /* super easy cubes never flip back */
     txt(ctx, m === 'toggle' ? 'HOP ON, HOP OFF' : m === 'cycle' ? 'KEEP CYCLING' : 'CHANGE TO', 18, 82, 11, '#7f95b8', 'left', 800);
     const seq = m === 'one' ? [0, 1] : m === 'toggle' ? [0, 1] : [0, 1, 2];
     seq.forEach((s, i) => {
