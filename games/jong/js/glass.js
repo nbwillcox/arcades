@@ -1,8 +1,8 @@
-/* The glass: every tile is a refractive crystal slab. Per tile we sample a magnified, shifted slice of the live nebula backdrop (so the nebula bends through the glass), then layer a cached
-   tint / bevel / specular / caustic / dispersion face sprite with an etched glowing glyph on top, plus an animated sheen. Also the nebula backdrop and the shatter shards. */
+/* Tile sprites in the current tile style (see styles.js): one cached canvas per face plus its side-wall colours, the blocked-tile shade and the moving sheen.
+   Also board thumbnails, the Settings style preview, the nebula backdrop and the shatter shards. */
 (function (G) {
   'use strict';
-  const GL = {}, F = G.faces;
+  const GL = {};
   G.glass = GL;
   const rr = (x, a, b, w, h, r) => { x.beginPath(); x.roundRect(a, b, w, h, r); };
   GL.rr = rr;
@@ -10,49 +10,78 @@
   GL.cv = cv;
   const rgba = (c, a, k) => 'rgba(' + Math.round(c[0] * (k || 1)) + ',' + Math.round(c[1] * (k || 1)) + ',' + Math.round(c[2] * (k || 1)) + ',' + a + ')';
   GL.rgba = rgba;
-  GL.tw = 0; GL.th = 0; GL.spr = [];
-  /* build every face sprite (and the shade / ring / sheen helpers) for a tile of tw x th device pixels */
-  GL.build = function (tw, th) {
-    tw = Math.round(tw); th = Math.round(th); if (tw === GL.tw && th === GL.th) return; GL.tw = tw; GL.th = th;
-    GL.spr = []; for (let id = 0; id < 42; id++) GL.spr.push(face(id, tw, th));
-    GL.shade = shade(tw, th); GL.sheen = sheen(tw, th); GL.rad = Math.min(tw, th) * 0.12;
+  const NF = (G.styles && G.styles.NFACE) || 18;
+  const radOf = (w, h) => (G.styles && G.styles.rad ? G.styles.rad(w, h) : Math.min(w, h) * 0.12);
+  const body = (x, w, h) => { const m = Math.max(1, w * 0.02); rr(x, m, m, w - m * 2, h - m * 2, radOf(w, h)); };
+  /* plain stand-in tile with the face number: used when no style is registered or a style's face() throws, so the game still runs */
+  function plain(x, id, w, h) {
+    body(x, w, h); x.fillStyle = '#e8ecf6'; x.fill(); x.strokeStyle = '#34405f'; x.lineWidth = Math.max(1, w * 0.045); x.stroke();
+    x.fillStyle = '#18203a'; x.font = '900 ' + Math.round(h * 0.42) + 'px "Segoe UI", "Helvetica Neue", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(id), w / 2, h * 0.53);
+  }
+  GL.plain = {
+    id: 'plain', name: 'Plain', faces: [], face: plain, tint: () => [150, 190, 255], side: () => ({ right: '#27325a', bottom: '#3a4a7c', edge: 'rgba(170,205,255,0.6)' }),
+    shade: '14,18,40', shadeA: 0.42, ringMode: 'solid', refract: false, sheen: 0, dim: 0.45, thumb: { top: '#eef2fa', top2: '#b9c4dc', side: '#27325a', line: 'rgba(20,28,56,0.7)' },
+    rings: { sel: '255,196,60', cursor: '70,190,255', blocked: '255,110,120', match: '70,220,130', hint: '255,170,40', flash: '255,60,80', lens: '120,200,255', target: '255,130,50', extra: '235,90,220' },
   };
-  function face(id, w, h) {
-    const c = cv(w, h), x = c.getContext('2d'), col = F.tint(id), grp = F.group(id), rad = Math.min(w, h) * 0.12, m = Math.max(1, w * 0.02), iw = w - m * 2, ih = h - m * 2;
-    x.translate(m, m);
-    // milky tinted glass body
-    rr(x, 0, 0, iw, ih, rad); x.fillStyle = rgba(col, 0.2); x.fill();
-    x.save(); rr(x, 0, 0, iw, ih, rad); x.clip();
-    let gr = x.createLinearGradient(0, 0, iw, ih); gr.addColorStop(0, 'rgba(255,255,255,0.34)'); gr.addColorStop(0.38, 'rgba(255,255,255,0.05)'); gr.addColorStop(1, rgba(col, 0.5, 0.28)); x.fillStyle = gr; x.fillRect(0, 0, iw, ih);
-    gr = x.createRadialGradient(iw / 2, ih / 2, iw * 0.2, iw / 2, ih / 2, iw * 0.9); gr.addColorStop(0, rgba(col, 0)); gr.addColorStop(1, rgba(col, 0.55, 0.55)); x.fillStyle = gr; x.fillRect(0, 0, iw, ih);
-    // etched plate behind the glyph so it reads over a busy nebula
-    const px = iw * 0.1, py = ih * 0.08, pw = iw * 0.8, ph = ih * 0.84;
-    rr(x, px, py, pw, ph, rad * 0.7); x.fillStyle = 'rgba(4,8,28,0.46)'; x.fill();
-    gr = x.createLinearGradient(0, py, 0, py + ph); gr.addColorStop(0, rgba(col, 0.2)); gr.addColorStop(1, rgba(col, 0.02)); x.fillStyle = gr; x.fill();
-    x.strokeStyle = rgba(col, 0.55); x.lineWidth = Math.max(1, w * 0.016); x.stroke();
-    // glyph
-    F.draw(x, id, iw / 2, ih / 2, pw * 0.92, ph * 0.92);
-    // caustic, dispersion fringes, gloss
-    x.globalCompositeOperation = 'lighter';
-    gr = x.createRadialGradient(iw * 0.72, ih * 0.78, 0, iw * 0.72, ih * 0.78, iw * 0.4); gr.addColorStop(0, rgba(col, 0.5, 1.1)); gr.addColorStop(1, rgba(col, 0)); x.fillStyle = gr; x.fillRect(0, 0, iw, ih);
-    const f = Math.max(1, iw * 0.04);
-    x.fillStyle = 'rgba(255,70,70,0.42)'; x.fillRect(0, 0, f, ih); x.fillStyle = 'rgba(70,130,255,0.44)'; x.fillRect(iw - f, 0, f, ih);
-    x.fillStyle = 'rgba(255,255,110,0.3)'; x.fillRect(0, 0, iw, f * 0.9); x.fillStyle = 'rgba(255,70,255,0.28)'; x.fillRect(0, ih - f * 0.9, iw, f * 0.9);
-    x.globalCompositeOperation = 'source-over';
-    gr = x.createLinearGradient(0, 0, iw * 0.7, ih * 0.5); gr.addColorStop(0, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = gr; x.beginPath(); x.moveTo(iw * 0.05, ih * 0.06); x.lineTo(iw * 0.68, ih * 0.03); x.lineTo(iw * 0.05, ih * 0.42); x.closePath(); x.fill();
-    x.restore();
-    // double bevel (bonus tiles get a golden rim)
-    const rim = grp >= 5 ? [255, 214, 120] : col;
-    gr = x.createLinearGradient(0, 0, iw, ih); gr.addColorStop(0, 'rgba(255,255,255,0.97)'); gr.addColorStop(0.5, rgba(rim, 0.85, 1.2)); gr.addColorStop(1, rgba(rim, 0.95, 0.4));
-    rr(x, w * 0.012, w * 0.012, iw - w * 0.024, ih - w * 0.024, rad); x.strokeStyle = gr; x.lineWidth = Math.max(1.2, w * 0.04); x.stroke();
-    gr = x.createLinearGradient(0, 0, iw, ih); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.05)'); gr.addColorStop(1, 'rgba(0,0,0,0.35)');
-    rr(x, w * 0.045, w * 0.045, iw - w * 0.09, ih - w * 0.09, rad * 0.75); x.strokeStyle = gr; x.lineWidth = Math.max(1, w * 0.015); x.stroke();
-    gr = x.createRadialGradient(iw * 0.16, ih * 0.12, 0, iw * 0.16, ih * 0.12, w * 0.1); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, iw * 0.4, ih * 0.3);
+  /* the style in use; never undefined */
+  GL.style = () => (G.styles && G.styles.cur && G.styles.cur()) || GL.plain;
+  const sideOf = (st, id) => { try { const s = st.side(id); if (s && s.right && s.bottom) return s; } catch (e) { /* fall through */ } return GL.plain.side(id); };
+  const tintOf = (st, id) => { try { const c = st.tint(id); if (c && c.length >= 3) return c; } catch (e) { /* fall through */ } return GL.plain.tint(id); };
+  function sprite(st, id, w, h) {
+    let c = cv(w, h); const x = c.getContext('2d');
+    try { x.save(); st.face(x, id, w, h); x.restore(); } catch (e) {
+      c = cv(w, h); plain(c.getContext('2d'), id, w, h);
+      if (!GL.err) { GL.err = String((e && e.message) || e); if (typeof console !== 'undefined') console.warn('SpaceJong: tile style "' + st.id + '" face ' + id + ' failed: ' + GL.err); }
+    }
     return c;
   }
-  function shade(w, h) { const c = cv(w, h), x = c.getContext('2d'), m = Math.max(1, w * 0.02); rr(x, m, m, w - m * 2, h - m * 2, Math.min(w, h) * 0.12); x.fillStyle = 'rgba(3,6,22,1)'; x.fill(); return c; }
-  function sheen(w, h) { const c = cv(w, h), x = c.getContext('2d'), gr = x.createLinearGradient(0, h, w, 0); gr.addColorStop(0.3, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.7, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, w, h); return c; }
+  function shade(st, w, h) { const c = cv(w, h), x = c.getContext('2d'); body(x, w, h); x.fillStyle = 'rgb(' + (st.shade || GL.plain.shade) + ')'; x.fill(); return c; }
+  function sheen(w, h) { const c = cv(w, h), x = c.getContext('2d'), gr = x.createLinearGradient(0, h, w, 0); gr.addColorStop(0.3, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.7, 'rgba(255,255,255,0)'); body(x, w, h); x.fillStyle = gr; x.fill(); return c; }
+  GL.tw = 0; GL.th = 0; GL.styleId = ''; GL.spr = []; GL.sides = []; GL.back = []; GL.rad = 0; GL.solid = false; GL.err = '';
+  /* build every face sprite (and the side colours, shade and sheen) for a tile of tw x th device pixels; a no-op unless the size or the tile style changed */
+  GL.build = function (tw, th, force) {
+    tw = Math.round(tw); th = Math.round(th); if (!(tw > 0 && th > 0)) return;
+    const st = GL.style(); if (!force && tw === GL.tw && th === GL.th && st.id === GL.styleId) return;
+    GL.tw = tw; GL.th = th; GL.styleId = st.id; GL.err = ''; GL.solid = st.ringMode === 'solid'; GL.spr = []; GL.sides = []; GL.back = [];
+    for (let id = 0; id < NF; id++) {
+      GL.spr.push(sprite(st, id, tw, th)); GL.sides.push(sideOf(st, id));
+      const c = tintOf(st, id); GL.back.push('rgba(' + Math.round(c[0] * 0.25) + ',' + Math.round(c[1] * 0.25) + ',' + Math.round(40 + c[2] * 0.3) + ',0.8)'); // backing for see-through faces when refraction is off
+    }
+    GL.shade = shade(st, tw, th); GL.sheen = sheen(tw, th); GL.rad = radOf(tw, th);
+  };
+  /* ---------- board thumbnail (gallery cards) in the current style ---------- */
+  GL.thumb = function (c, lay) {
+    const x = c.getContext('2d'), W = c.width, H = c.height, tc = GL.style().thumb || GL.plain.thumb, zm = lay.zmax || 0; x.clearRect(0, 0, W, H);
+    const sc = Math.min((W - 10) / (lay.w + zm * 0.6 + 0.8), (H - 10) / (lay.h * 1.25 + zm * 0.6 + 0.8)), tw = 2 * sc, th = 2 * sc * 1.25, t = sc * 0.3;
+    const ox = (W - lay.w * sc - zm * t) / 2 + zm * t, oy = (H - lay.h * sc * 1.25 - zm * t) / 2 + zm * t;
+    const ord = lay.tiles.map((q, i) => i).sort((a, b) => lay.tiles[a][2] - lay.tiles[b][2] || lay.tiles[a][0] - lay.tiles[b][0] || lay.tiles[a][1] - lay.tiles[b][1]);
+    for (const i of ord) {
+      const q = lay.tiles[i], px = ox + q[0] * sc - q[2] * t, py = oy + q[1] * sc * 1.25 - q[2] * t;
+      x.fillStyle = tc.side; x.fillRect(px + t * 0.6, py + t * 0.6, tw, th);
+      const gr = x.createLinearGradient(px, py, px + tw, py + th); gr.addColorStop(0, tc.top); gr.addColorStop(1, tc.top2 || tc.top);
+      rr(x, px, py, tw, th, tw * 0.14); x.fillStyle = gr; x.fill();
+      if (q[2] < zm) { x.fillStyle = 'rgba(0,2,14,' + Math.min(0.24, (zm - q[2]) * 0.07) + ')'; x.fill(); } // lower layers sit a little darker
+      x.strokeStyle = tc.line; x.lineWidth = 1; x.stroke();
+    }
+  };
+  /* ---------- Settings preview: three sample tiles of one style on a dark panel ---------- */
+  function sample(x, st, f, px, py, tw, th, t) {
+    const rad = radOf(tw, th), sd = sideOf(st, f), op = !st.refract;
+    x.fillStyle = sd.right; x.beginPath(); x.moveTo(px + tw, py + rad); x.lineTo(px + tw + t, py + t + rad); x.lineTo(px + tw + t, py + th + t); x.lineTo(px + tw, py + th); if (op) x.lineTo(px + tw - rad, py + th - rad); x.closePath(); x.fill();
+    x.fillStyle = sd.bottom; x.beginPath(); x.moveTo(px + rad, py + th); x.lineTo(px + t + rad, py + th + t); x.lineTo(px + tw + t, py + th + t); x.lineTo(px + tw, py + th); if (op) x.lineTo(px + tw - rad, py + th - rad); x.closePath(); x.fill();
+    x.strokeStyle = sd.edge || sd.bottom; x.lineWidth = 1; x.beginPath(); x.moveTo(px + tw + t, py + t + rad); x.lineTo(px + tw + t, py + th + t); x.lineTo(px + t + rad, py + th + t); x.stroke();
+    if (!op) { x.save(); x.translate(px, py); body(x, tw, th); x.clip(); x.drawImage(anyNeb(), 50 + f * 11, 30 + f * 4, 64, 64 * th / tw, 0, 0, tw, th); x.fillStyle = 'rgba(255,255,255,0.05)'; x.fillRect(0, 0, tw, th); x.restore(); }
+    x.drawImage(sprite(st, f, tw, th), px, py);
+  }
+  GL.preview = function (c, id) {
+    const x = c.getContext('2d'), W = c.width, H = c.height, SS = G.styles, st = (SS && SS.get && SS.get(id)) || GL.plain, pr = Math.min(W, H) * 0.16; x.clearRect(0, 0, W, H);
+    x.save(); rr(x, 0.5, 0.5, W - 1, H - 1, pr); x.clip(); x.fillStyle = '#070a1c'; x.fillRect(0, 0, W, H);
+    x.globalAlpha = 0.9; x.drawImage(anyNeb(), 0, 0, W, H); x.globalAlpha = 1; x.fillStyle = 'rgba(3,5,16,' + Math.min(0.85, 0.25 + (+st.dim || 0) * 0.7) + ')'; x.fillRect(0, 0, W, H); x.restore();
+    rr(x, 0.5, 0.5, W - 1, H - 1, pr); x.strokeStyle = 'rgba(150,210,255,0.4)'; x.lineWidth = 1; x.stroke();
+    const asp = 1.3, gk = 0.24, tk = 0.15, tw = Math.max(8, Math.floor(Math.min(W * 0.88 / (3 + gk * 2 + tk), H * 0.8 / (asp + tk)))), th = Math.round(tw * asp), t = tw * tk, gap = tw * gk;
+    let px = Math.round((W - (tw * 3 + gap * 2 + t)) / 2); const py = Math.round((H - (th + t)) / 2);
+    for (const f of [0, 9, 13]) { sample(x, st, f, px, py, tw, th, t); px += Math.round(tw + gap); }
+  };
 
   /* ---------- the nebula backdrop ---------- */
   const hash = (x, y, s) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -61,7 +90,7 @@
   const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return [f(0) * 255, f(8) * 255, f(4) * 255]; };
   GL.hsl = hsl;
   GL.HUES = [205, 285, 22, 150, 330, 48];
-  const neb = [];
+  const neb = [], anyNeb = () => { for (const n of neb) if (n) return n; return GL.nebula(0); }; // a nebula that is already painted (making one costs a few frames)
   GL.nebula = function (i) {
     if (neb[i]) return neb[i];
     const W = 320, H = 180, c = cv(W, H), x = c.getContext('2d'), im = x.createImageData(W, H), d = im.data, hue = GL.HUES[i % 6], seed = 11 + i * 17;
@@ -92,7 +121,7 @@
     ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(' + rgb(pc) + ',0.5)'; ctx.lineWidth = pr * 0.04; ctx.beginPath(); ctx.arc(px, py, pr * 1.01, 0, 6.2832); ctx.stroke();
     ctx.lineWidth = pr * 0.1; ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.beginPath(); ctx.ellipse(px, py, pr * 1.7, pr * 0.34, -0.4, 0, 6.2832); ctx.stroke();
     ctx.lineWidth = pr * 0.03; ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.beginPath(); ctx.ellipse(px, py, pr * 1.9, pr * 0.38, -0.4, 0, 6.2832); ctx.stroke();
-    // wandering light orbs: the glass refracts these into colour
+    // wandering light orbs: glass tiles refract these into colour
     for (let i = 0; i < 3; i++) {
       const ox = w * (0.5 + Math.sin(time * (0.13 + i * 0.05) + i * 2) * 0.42), oy = h * (0.5 + Math.cos(time * (0.11 + i * 0.04) + i * 3) * 0.42), rad = Math.min(w, h) * 0.45, c = hsl(hue + i * 70 - 40, 90, 55);
       gr = ctx.createRadialGradient(ox, oy, 0, ox, oy, rad); gr.addColorStop(0, 'rgba(' + rgb(c) + ',0.28)'); gr.addColorStop(1, 'rgba(' + rgb(c) + ',0)'); ctx.fillStyle = gr; ctx.fillRect(ox - rad, oy - rad, rad * 2, rad * 2);
@@ -103,7 +132,7 @@
     ctx.globalCompositeOperation = 'source-over';
   };
 
-  /* ---------- shatter shards: a removed tile breaks into 8 glass triangles flying away from (ox, oy) ---------- */
+  /* ---------- shatter shards: a removed tile breaks into 8 triangles flying away from (ox, oy) ---------- */
   GL.shards = function (out, cx, cy, w, h, col, ox, oy, power) {
     const hw = w / 2, hh = h / 2, P = [[-hw, -hh], [0, -hh], [hw, -hh], [hw, 0], [hw, hh], [0, hh], [-hw, hh], [-hw, 0]], jx = (Math.random() - 0.5) * w * 0.2, jy = (Math.random() - 0.5) * h * 0.2;
     for (let i = 0; i < 8; i++) {
@@ -111,11 +140,13 @@
       out.push({ x: mx, y: my, vx: dx / d * (150 + Math.random() * 260) * power + (Math.random() - 0.5) * 140, vy: dy / d * (90 + Math.random() * 180) * power - 160 - Math.random() * 200, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 16, life: 0.8 + Math.random() * 0.7, age: 0, col, tri: [[a[0] - gx, a[1] - gy], [b[0] - gx, b[1] - gy], [jx - gx, jy - gy]] });
     }
   };
+  /* light (solid ring mode) styles get opaque chips with a dark rim, since a white glow is lost on ivory or paper */
   GL.drawShard = function (ctx, s) {
-    const k = 1 - s.age / s.life, [r, g, b] = s.col;
+    const k = 1 - s.age / s.life, [r, g, b] = s.col, so = GL.solid;
     ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.globalAlpha = Math.max(0, Math.min(1, k * 1.4));
     ctx.beginPath(); ctx.moveTo(s.tri[0][0], s.tri[0][1]); ctx.lineTo(s.tri[1][0], s.tri[1][1]); ctx.lineTo(s.tri[2][0], s.tri[2][1]); ctx.closePath();
-    ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',0.5)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.3; ctx.stroke();
-    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,255,255,' + (0.25 * k) + ')'; ctx.fill(); ctx.restore();
+    ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (so ? 0.85 : 0.5) + ')'; ctx.fill(); ctx.strokeStyle = so ? 'rgba(16,18,34,0.75)' : 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.3; ctx.stroke();
+    if (!so) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,255,255,' + (0.25 * k) + ')'; ctx.fill(); }
+    ctx.restore();
   };
 })((window.SGS = window.SGS || {}));

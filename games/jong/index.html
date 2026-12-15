@@ -11,9 +11,9 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <title>SpaceJong</title>
-  <meta name="description" content="SpaceJong - a free glass Mahjong solitaire game: refractive crystal tiles, sci-fi glyphs, twelve boards, combos, zen and timed modes.">
+  <meta name="description" content="SpaceJong - a free Mahjong solitaire game with four tile styles (Classic White, Glass, Matrix and Japanese), twelve compact boards, five power-ups, eleven music tracks, combos, and zen and timed modes.">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css?v=1">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
   <canvas id="game" aria-label="SpaceJong game board"></canvas>
@@ -23,21 +23,35 @@
     <div class="hs"><span>SCORE<b id="hScore">0</b></span><span>TIME<b id="hTime">0:00</b></span><span>TILES<b id="hTiles">0</b></span><span id="hMovesBox">MOVES<b id="hMoves">0</b></span></div>
     <div id="hCombo"></div><div id="comboBar"><i id="comboFill"></i></div>
   </div>
-  <div id="bar"><button id="bHint" type="button">HINT <small>-10s</small></button><button id="bUndo" type="button">UNDO <small>-8s</small></button><button id="bShuf" type="button">SHUFFLE <small>-15s</small></button></div>
+  <div id="foot">
+    <div id="pHint" class="hidden" role="status"></div>
+    <div id="pbar" role="toolbar" aria-label="Power-ups">
+      <button id="pBomb" type="button" data-p="bomb" title="Bomb (key 1): clears a 3 by 3 block of tiles on every layer" aria-label="Bomb, key 1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14.5" r="7" fill="currentColor"/><path d="M14.4 10.1l2.3-2.3" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M17 7.4c.5-2.3 1.8-3.4 3.6-3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M21.6 1.4l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z" fill="currentColor"/><path d="M6 13.2a4.2 4.2 0 0 1 2.6-2.9" fill="none" stroke="#04061a" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round"/></svg><b class="n">0</b><i class="k">1</i></button>
+      <button id="pLightning" type="button" data-p="lightning" title="Lightning (key 2): clears every tile with the picture you pick" aria-label="Lightning, key 2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.8 1.5L4.6 13.6h5.6L8.6 22.5l10.8-13h-5.9z" fill="currentColor"/></svg><b class="n">0</b><i class="k">2</i></button>
+      <button id="pMagnet" type="button" data-p="magnet" title="Magnet (key 3): removes a tile and its twin, even a buried one" aria-label="Magnet, key 3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h5.4v4.2a3.1 3.1 0 0 0 6.2 0V8.2h5.4v4.2a8.5 8.5 0 0 1-17 0z" fill="currentColor"/><path d="M3.5 2.6h5.4v3.6H3.5zM15.1 2.6h5.4v3.6h-5.4z" fill="currentColor"/></svg><b class="n">0</b><i class="k">3</i></button>
+      <button id="pLaser" type="button" data-p="laser" title="Laser (key 4): clears one whole row" aria-label="Laser, key 4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 8.6h4.2l2.6 1.6v3.6l-2.6 1.6H1.5z" fill="currentColor"/><path d="M8.6 12h8.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M20.2 12h2.3M19 8.6l1.7-1.9M19 15.4l1.7 1.9M16.6 7.4V5M16.6 16.6V19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b class="n">0</b><i class="k">4</i></button>
+      <button id="pLens" type="button" data-p="lens" title="Time Lens (key 5): shows every available match, and freezes the clock in Timed" aria-label="Time Lens, key 5"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.2 15.2l6.2 6.2" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M10 6.2V10l2.6 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="n">0</b><i class="k">5</i></button>
+    </div>
+    <div id="bar"><button id="bHint" type="button">HINT <small>-10s</small></button><button id="bUndo" type="button">UNDO <small>-8s</small></button><button id="bShuf" type="button">SHUFFLE <small>-15s</small></button></div>
+  </div>
   <div id="ui"></div>
   <noscript><p style="color:#fff;padding:2rem">SpaceJong needs JavaScript enabled.</p></noscript>
   <script src="js/util.js?v=1"></script>
-  <script src="js/config.js?v=1"></script>
-  <script src="js/layouts.js?v=1"></script>
-  <script src="js/core.js?v=1"></script>
-  <script src="js/audio.js?v=1"></script>
-  <script src="js/faces.js?v=1"></script>
-  <script src="js/glass.js?v=1"></script>
-  <script src="js/render.js?v=1"></script>
-  <script src="js/game.js?v=1"></script>
-  <script src="js/input.js?v=1"></script>
-  <script src="js/ui.js?v=1"></script>
-  <script src="js/main.js?v=1"></script>
+  <script src="js/config.js?v=2"></script>
+  <script src="js/layouts.js?v=2"></script>
+  <script src="js/core.js?v=2"></script>
+  <script src="js/audio.js?v=2"></script>
+  <script src="js/styles.js?v=2"></script>
+  <script src="js/style_classic.js?v=2"></script>
+  <script src="js/style_glass.js?v=2"></script>
+  <script src="js/style_matrix.js?v=2"></script>
+  <script src="js/style_japan.js?v=2"></script>
+  <script src="js/glass.js?v=2"></script>
+  <script src="js/render.js?v=2"></script>
+  <script src="js/game.js?v=2"></script>
+  <script src="js/input.js?v=2"></script>
+  <script src="js/ui.js?v=2"></script>
+  <script src="js/main.js?v=2"></script>
   <script>SGS.main.boot();</script>
   <script src="js/fs.js?v=arc1"></script>
 </body>
