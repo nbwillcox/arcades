@@ -79,8 +79,8 @@ def patch(slug, dst):
     # canvas / custom menus get their own Back to Arcade entry (DOM #title menus are handled by js/app.js)
     if slug == 'drake':
         sub(os.path.join(dst, 'js', 'menus.js'),
-            "      UI.menu({ title: 'SPACEDRAKE', subtitle: 'Collect gems.",
-            "      if (window.parent !== window && window.parent.ARCADE) items.push({ label: 'Back to Arcade', action: () => window.parent.ARCADE.exitGame() });\n      UI.menu({ title: 'SPACEDRAKE', subtitle: 'Collect gems.")
+            "      UI.menu({ title: LOGO, subtitle: 'Collect gems.",
+            "      if (window.parent !== window && window.parent.ARCADE) items.push({ label: 'Back to Arcade', action: () => window.parent.ARCADE.exitGame() });\n      UI.menu({ title: LOGO, subtitle: 'Collect gems.")
     if slug == 'troid':
         u = os.path.join(dst, 'js', 'ui.js')
         sub(u, "{ k: 'opt', t: 'OPTIONS' }],\n    pause:", "{ k: 'opt', t: 'OPTIONS' }].concat(window.parent !== window && window.parent.ARCADE ? [{ k: 'arcade', t: 'BACK TO ARCADE' }] : []),\n    pause:")
