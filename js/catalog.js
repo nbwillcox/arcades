@@ -32,7 +32,7 @@ window.ARCADE_GAMES = [
     tag: 'Jet-pack rail shooter: plains, station tunnels and the asteroid belt, with lock-on volleys.',
     keys: [['Fly', 'WASD / left stick'], ['Aim', 'Mouse / right stick'], ['Fire', 'Click / Space'], ['Bomb', 'Q E B']] },
   { id: 'fox', name: 'Space Fox', genre: 'shoot', hue: 25, t: 1, mouse: 1,
-    tag: 'On-rails dogfighting: charge lock-ons, barrel roll to deflect shots, break the Gloom Armada.',
+    tag: 'Full 3D on-rails dogfighting: charge lock-ons, barrel roll to deflect shots, break the Gloom Armada.',
     keys: [['Steer', 'Mouse / WASD'], ['Fire', 'Click (hold to charge)'], ['Roll', 'Q E / right click'], ['Bomb', 'B']] },
   { id: 'duck', name: 'Space Duck Hunter', genre: 'shoot', hue: 95, t: 1, mouse: 1,
     tag: 'Ducks burst from the space forest, and one very smug raccoon laughs at every miss.',
